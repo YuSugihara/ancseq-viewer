@@ -782,8 +782,55 @@
     modal.hidden = true;
   }
 
+  function openCiteModal() {
+    const modal = $("cite-modal");
+    if (!modal) return;
+    modal.hidden = false;
+    $("btn-close-cite")?.focus();
+  }
+
+  function closeCiteModal() {
+    const modal = $("cite-modal");
+    if (!modal) return;
+    modal.hidden = true;
+  }
+
+  async function copyTextSafe(text, toastMsg) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (_e) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    showToast(toastMsg);
+  }
+
   function bindEvents() {
     $("btn-toggle-theme")?.addEventListener("click", toggleTheme);
+
+    // Cite Modal
+    const PLAIN_CITATION =
+      "Sugihara Y, Kourelis J, Contreras MP, Pai H, Harant A, Selvaraj M, Toghani A, Martínez-Anaya C, Kamoun S (2025) " +
+      "Helper NLR immune protein NRC3 evolved to evade inhibition by a cyst nematode virulence effector. " +
+      "PLOS Genetics 21(4): e1011653. https://doi.org/10.1371/journal.pgen.1011653";
+    $("btn-toggle-cite")?.addEventListener("click", openCiteModal);
+    $("btn-close-cite")?.addEventListener("click", closeCiteModal);
+    $("cite-modal")?.addEventListener("click", (e) => {
+      if (e.target === $("cite-modal")) closeCiteModal();
+    });
+    $("btn-copy-citation")?.addEventListener("click", () => {
+      copyTextSafe(PLAIN_CITATION, "Copied citation to clipboard");
+    });
+    $("btn-copy-bibtex")?.addEventListener("click", () => {
+      const bib = $("cite-bibtex-text")?.textContent?.trim() || "";
+      copyTextSafe(bib, "Copied BibTeX to clipboard");
+    });
 
     // About Modal
     $("btn-toggle-about")?.addEventListener("click", openAboutModal);
@@ -1278,6 +1325,10 @@
 
     // Keyboard shortcuts
     document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && $("cite-modal") && !$("cite-modal").hidden) {
+        closeCiteModal();
+        return;
+      }
       if (e.key === "Escape" && $("about-modal") && !$("about-modal").hidden) {
         closeAboutModal();
         return;
