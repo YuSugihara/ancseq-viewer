@@ -24,6 +24,7 @@
       refSeqId: "",
       refMap: null,
       mapSiteOnTree: false,
+      hasStructure: false,
       minProb: 0.05,
       minGapProb: 0.50,
       alphabet: "AA",
@@ -64,7 +65,7 @@
       els.descSelect.innerHTML = buildOptions(state.descId, state.ancId ? "Click 2nd node or tip…" : "Waiting for 1st node…");
     }
 
-    function update({ dataset, ancId, descId, comparePickStep, selectedNodeId, selectedSite, refSeqId, refMap, mapSiteOnTree, minProb, minGapProb, alphabet }) {
+    function update({ dataset, ancId, descId, comparePickStep, selectedNodeId, selectedSite, refSeqId, refMap, mapSiteOnTree, hasStructure, minProb, minGapProb, alphabet }) {
       state.dataset = dataset;
       state.ancId = ancId;
       state.descId = descId;
@@ -74,6 +75,7 @@
       state.refSeqId = refSeqId || "";
       state.refMap = refMap || null;
       if (mapSiteOnTree !== undefined) state.mapSiteOnTree = !!mapSiteOnTree;
+      if (hasStructure !== undefined) state.hasStructure = !!hasStructure;
       state.minProb = minProb;
       state.minGapProb = minGapProb;
       state.alphabet = alphabet;
@@ -321,7 +323,8 @@
 
       const inspectBtns =
         (!cmp.ancIsExtant ? `<button type="button" class="btn btn-subtle btn-xs" id="cmp-inspect-anc">Inspect ${esc(cmp.ancId)}</button>` : "") +
-        (!cmp.descIsExtant ? `<button type="button" class="btn btn-subtle btn-xs" id="cmp-inspect-desc">Inspect ${esc(cmp.descId)}</button>` : "");
+        (!cmp.descIsExtant ? `<button type="button" class="btn btn-subtle btn-xs" id="cmp-inspect-desc">Inspect ${esc(cmp.descId)}</button>` : "") +
+        (state.hasStructure ? `<button type="button" class="btn btn-accent-outline btn-xs" id="cmp-view-3d">View on 3D ↗</button>` : "");
 
       els.summaryHost.innerHTML = `
         <div class="cmp-path-line" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -343,6 +346,9 @@
       });
       els.summaryHost.querySelector("#cmp-inspect-desc")?.addEventListener("click", () => {
         if (state.callbacks.onInspectNode) state.callbacks.onInspectNode(cmp.descId);
+      });
+      els.summaryHost.querySelector("#cmp-view-3d")?.addEventListener("click", () => {
+        if (state.callbacks.onViewMutations3D) state.callbacks.onViewMutations3D();
       });
 
       const rows = getFilteredMutations(cmp);

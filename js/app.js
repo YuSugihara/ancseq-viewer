@@ -140,7 +140,7 @@
     return Parser.parseFileMap(rawMap);
   }
 
-  async function loadDemo(url, label) {
+  async function loadDemo(url, label, demoStructure = null) {
     try {
       setLoaderStatus(`Loading ${label}…`);
       const resp = await fetch(url);
@@ -148,6 +148,18 @@
       const buf = await resp.arrayBuffer();
       const ds = Parser.parseZipBuffer(buf, label);
       activateDataset(ds);
+      if (demoStructure && state.structureView) {
+        try {
+          const sResp = await fetch(demoStructure.url);
+          if (sResp.ok) {
+            const pdbText = await sResp.text();
+            state.structureView.loadStructureText(pdbText, demoStructure.name, demoStructure.format || "pdb");
+            renderAllViews();
+          }
+        } catch (sErr) {
+          console.warn("Could not preload demo structure:", sErr);
+        }
+      }
       setLoaderStatus("");
       showToast(`Loaded ${label}`);
     } catch (err) {
@@ -191,6 +203,7 @@
   }
 
   function activateDataset(ds) {
+    state.structureView?.clearStructure();
     state.dataset = ds;
     const cli = ds.runInfo?.cliOptions || {};
     state.minProb = Number.isFinite(cli.minProb) ? cli.minProb : 0.05;
@@ -430,6 +443,7 @@
       refSeqId: state.refSeqId,
       refMap,
       mapSiteOnTree: state.mapSiteOnTree,
+      hasStructure: !!state.structureView?.hasStructure(),
       minProb: state.minProb,
       minGapProb: state.minGapProb,
       alphabet: state.alphabet,
@@ -474,6 +488,7 @@
         compareDescId: state.compareDescId,
         refSeqId: state.refSeqId,
         refMap,
+        mapSiteOnTree: state.mapSiteOnTree,
         minProb: state.minProb,
         minGapProb: state.minGapProb,
         altAllThreshold: state.altAllThreshold,
@@ -644,6 +659,13 @@
       onToggleMapSite: () => toggleMapSite(),
       onOpenSiteTab: (site) => jumpToSite(site),
       onInspectNode: (nodeId) => selectNode(nodeId),
+      onViewMutations3D: () => {
+        $("str-color-seg")?.querySelectorAll("button").forEach((b) => {
+          b.classList.toggle("is-active", b.dataset.strcolor === "mutations");
+        });
+        state.structureView?.setColorMode("mutations");
+        switchTab("structure");
+      },
     });
 
     state.sequenceView = SequenceView.createSequenceView({
@@ -701,15 +723,25 @@
         offlineNotice: $("str-offline-notice"),
         emptyCard: $("str-empty-card"),
         stageWrap: $("str-stage-wrap"),
+        branchBar: $("str-branch-bar"),
+        cmpAncSelect: $("str-cmp-anc"),
+        cmpDescSelect: $("str-cmp-desc"),
         canvas: $("str-mol3d-canvas"),
         chainSelect: $("str-chain-select"),
         anchorSelect: $("str-anchor-select"),
         summaryBadge: $("str-summary-badge"),
         readout: $("str-readout"),
         legend: $("str-legend"),
+        inspectorCard: $("str-inspector-card"),
+        hotspotList: $("str-hotspot-list"),
       });
       state.structureView.setCallbacks({
         onSelectSite: (site) => selectSite(site),
+        onToggleMapSite: (site) => {
+          if (site !== undefined && site !== null) selectSite(site);
+          toggleMapSite();
+        },
+        onOpenSiteTab: (site) => jumpToSite(site),
       });
     }
   }
@@ -854,8 +886,9 @@
       });
     }
 
-    $("btn-demo-aa")?.addEventListener("click", () => loadDemo("data/demo_aa.zip", "AVR-Mgk (AA demo)"));
-    $("btn-demo-dna")?.addEventListener("click", () => loadDemo("data/demo_dna.zip", "AVR-Mgk (DNA + Codon demo)"));
+    const demoPdb = { url: "data/AVR-Mgk1_AlphaFold2.pdb", name: "AVR-Mgk1_AlphaFold2.pdb", format: "pdb" };
+    $("btn-demo-aa")?.addEventListener("click", () => loadDemo("data/demo_aa.zip", "AVR-Mgk (AA demo)", demoPdb));
+    $("btn-demo-dna")?.addEventListener("click", () => loadDemo("data/demo_dna.zip", "AVR-Mgk (DNA + Codon demo)", demoPdb));
 
     // Reference numbering selector
     $("ref-seq-select")?.addEventListener("change", (e) => {
@@ -1159,6 +1192,11 @@
     }
     $("btn-str-pick")?.addEventListener("click", () => $("input-str-file").click());
     $("btn-str-change")?.addEventListener("click", () => $("input-str-file").click());
+    $("btn-str-clear")?.addEventListener("click", () => {
+      state.structureView?.clearStructure();
+      renderAllViews();
+      showToast("Cleared 3D structure");
+    });
     $("input-str-file")?.addEventListener("change", async (e) => {
       const file = e.target.files?.[0];
       if (file) {
@@ -1171,16 +1209,41 @@
         }
       }
     });
-    $("btn-str-demo")?.addEventListener("click", async () => {
-      try {
-        const resp = await fetch("data/AVR-Mgk1_AlphaFold2.pdb");
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const text = await resp.text();
-        state.structureView.loadStructureText(text, "AVR-Mgk1_AlphaFold2.pdb", "pdb");
-        showToast("Loaded AVR-Mgk1 AlphaFold2 structure");
-      } catch (err) {
-        showToast(`Failed to load demo structure: ${err.message}`, true);
+    $("str-cmp-anc")?.addEventListener("change", (e) => {
+      state.compareAncId = e.target.value;
+      state.comparePickStep = 0;
+      renderAllViews();
+    });
+    $("str-cmp-desc")?.addEventListener("change", (e) => {
+      state.compareDescId = e.target.value;
+      state.comparePickStep = 0;
+      renderAllViews();
+    });
+    $("str-cmp-swap")?.addEventListener("click", () => {
+      if (!state.compareAncId || !state.compareDescId) return;
+      const tmp = state.compareAncId;
+      state.compareAncId = state.compareDescId;
+      state.compareDescId = tmp;
+      state.comparePickStep = 0;
+      renderAllViews();
+    });
+    $("str-cmp-parent")?.addEventListener("click", () => {
+      const node = state.dataset?.tree?.byId.get(state.selectedNodeId);
+      if (node && node.parent) {
+        state.compareAncId = node.parent.id;
+        state.compareDescId = node.id;
+        state.comparePickStep = 0;
+        renderAllViews();
+      } else {
+        showToast("Selected node is already the root.");
       }
+    });
+    $("str-cmp-root")?.addEventListener("click", () => {
+      if (!state.dataset) return;
+      state.compareAncId = state.dataset.tree.root.id;
+      state.compareDescId = state.selectedNodeId;
+      state.comparePickStep = 0;
+      renderAllViews();
     });
     $("str-color-seg")?.querySelectorAll("button[data-strcolor]").forEach((btn) => {
       btn.addEventListener("click", () => {

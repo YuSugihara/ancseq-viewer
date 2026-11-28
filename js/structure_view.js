@@ -262,16 +262,17 @@
 
     const pdbToAln = new Map();
     const alnToPdb = new Map();
+    const pdbToAaSite = new Map();
+    const aaSiteToPdb = new Map();
     const resiInfo = new Map();
     for (const r of chainResidues) resiInfo.set(r.resi, r);
 
     for (const [pdbIdx, tgtIdx] of best.pairs) {
       const res = chainResidues[pdbIdx];
-      let alnSite = best.target.alnSites[tgtIdx];
-      if (alphabet === "DNA") {
-        // Map codon position to nucleotide center position
-        alnSite = (alnSite - 1) * 3 + 1;
-      }
+      const aaSite = best.target.alnSites[tgtIdx];
+      const alnSite = alphabet === "DNA" ? (aaSite - 1) * 3 + 1 : aaSite;
+      pdbToAaSite.set(res.resi, aaSite);
+      aaSiteToPdb.set(aaSite, res.resi);
       pdbToAln.set(res.resi, alnSite);
       alnToPdb.set(alnSite, res.resi);
     }
@@ -285,6 +286,8 @@
       identity,
       pdbToAln,
       alnToPdb,
+      pdbToAaSite,
+      aaSiteToPdb,
       resiInfo,
     };
   }
@@ -305,6 +308,7 @@
       compareDescId: null,
       refSeqId: "",
       refMap: null,
+      mapSiteOnTree: false,
       minProb: 0.05,
       minGapProb: 0.50,
       altAllThreshold: 0.20,
@@ -320,12 +324,29 @@
       highlightSelected: true,
       showLabels: true,
       spinning: false,
+      needsModelLoad: false,
+      needsZoom: false,
+      hoveredResi: null,
+      lastHoveredKey: null,
+      cachedNodeAnalysis: null,
+      cachedCmp: null,
+      cachedMutByResi: new Map(),
+      cachedSwapByResi: new Map(),
       viewer: null,
       callbacks: {},
     };
 
     function setCallbacks(cbs) {
       state.callbacks = cbs || {};
+    }
+
+    function toAaSite(globalSite) {
+      const s = globalSite || 1;
+      return state.alphabet === "DNA" ? Math.max(1, Math.ceil(s / 3)) : s;
+    }
+
+    function toGlobalSite(aaSite) {
+      return state.alphabet === "DNA" ? (aaSite - 1) * 3 + 1 : aaSite;
     }
 
     function ensureViewer() {
@@ -335,6 +356,35 @@
         backgroundColor: isDark ? "#0f172a" : "#f8fafc",
       });
       return state.viewer;
+    }
+
+    function clearStructure() {
+      state.rawText = null;
+      state.structureName = null;
+      state.parsed = null;
+      state.chainId = "A";
+      state.anchorId = "auto";
+      state.mapping = null;
+      state.hoveredResi = null;
+      state.lastHoveredKey = null;
+      state.needsModelLoad = false;
+      state.needsZoom = false;
+      state.cachedNodeAnalysis = null;
+      state.cachedCmp = null;
+      state.cachedMutByResi = new Map();
+      state.cachedSwapByResi = new Map();
+      if (state.viewer) {
+        try {
+          state.viewer.clear();
+          state.viewer.render();
+        } catch (_e) {}
+      }
+      if (els.emptyCard) els.emptyCard.hidden = false;
+      if (els.stageWrap) els.stageWrap.hidden = true;
+      if (els.summaryBadge) els.summaryBadge.textContent = "";
+      if (els.readout) els.readout.textContent = "Hover or click any residue in 3D to inspect probabilities & sync";
+      if (els.inspectorCard) els.inspectorCard.innerHTML = "";
+      if (els.hotspotList) els.hotspotList.innerHTML = "";
     }
 
     function loadStructureText(text, name, formatHint) {
@@ -347,6 +397,10 @@
       state.parsed = parsed;
       state.chainId = Array.from(parsed.chains.keys())[0];
       state.anchorId = "auto";
+      state.hoveredResi = null;
+      state.lastHoveredKey = null;
+      state.needsModelLoad = true;
+      state.needsZoom = true;
       recomputeMapping();
       populateSelectors();
       render(true);
@@ -359,6 +413,26 @@
       }
       const chainRes = state.parsed.chains.get(state.chainId);
       state.mapping = alignStructureToDataset(chainRes, state.dataset, state.anchorId, state.alphabet);
+    }
+
+    function populateBranchSelectors() {
+      if (!state.dataset || !els.cmpAncSelect || !els.cmpDescSelect) return;
+      const ds = state.dataset;
+      const tipIds = Array.from(ds.extantSeqs.keys());
+      const buildOptions = (selectedVal, placeholder) => {
+        const ph = !selectedVal ? `<option value="" selected disabled>${esc(placeholder)}</option>` : "";
+        const internalOpts = ds.nodeNames
+          .map((id) => `<option value="${esc(id)}" ${id === selectedVal ? "selected" : ""}>${esc(id)} (Ancestor)</option>`)
+          .join("");
+        const tipOpts = tipIds.length
+          ? `<optgroup label="Extant Tips">${tipIds
+              .map((id) => `<option value="${esc(id)}" ${id === selectedVal ? "selected" : ""}>${esc(id)}</option>`)
+              .join("")}</optgroup>`
+          : "";
+        return `${ph}<optgroup label="Ancestral Nodes">${internalOpts}</optgroup>${tipOpts}`;
+      };
+      els.cmpAncSelect.innerHTML = buildOptions(state.compareAncId, "Select ancestor…");
+      els.cmpDescSelect.innerHTML = buildOptions(state.compareDescId, "Select descendant…");
     }
 
     function populateSelectors() {
@@ -378,9 +452,10 @@
             : "") +
           `<optgroup label="Ancestral Nodes">${nodes.map((id) => `<option value="${esc(id)}" ${id === state.anchorId ? "selected" : ""}>${esc(id)}</option>`).join("")}</optgroup>`;
       }
+      populateBranchSelectors();
     }
 
-    function update({ dataset, selectedNodeId, selectedSite, compareAncId, compareDescId, refSeqId, refMap, minProb, minGapProb, altAllThreshold, alphabet }) {
+    function update({ dataset, selectedNodeId, selectedSite, compareAncId, compareDescId, refSeqId, refMap, mapSiteOnTree, minProb, minGapProb, altAllThreshold, alphabet }) {
       const dsChanged = state.dataset !== dataset;
       state.dataset = dataset;
       state.selectedNodeId = selectedNodeId;
@@ -389,6 +464,7 @@
       state.compareDescId = compareDescId;
       state.refSeqId = refSeqId || "";
       state.refMap = refMap || null;
+      if (mapSiteOnTree !== undefined) state.mapSiteOnTree = !!mapSiteOnTree;
       state.minProb = minProb;
       state.minGapProb = minGapProb;
       state.altAllThreshold = altAllThreshold;
@@ -396,6 +472,8 @@
       if (dsChanged || state.parsed) {
         recomputeMapping();
         populateSelectors();
+      } else {
+        populateBranchSelectors();
       }
       render(false);
     }
@@ -416,8 +494,11 @@
           <span class="leg-item"><i class="sw" style="background:#94a3b8"></i>Gap / Unmapped</span>
         `;
       } else if (state.colorMode === "mutations") {
+        const pairTxt = state.compareAncId && state.compareDescId
+          ? `${esc(state.compareAncId)} → ${esc(state.compareDescId)}`
+          : "select endpoints above";
         els.legend.innerHTML = `
-          <span class="leg-item"><i class="sw" style="background:#4f46e5"></i>Substitutions (${mutCount}) on ${esc(state.compareAncId)} → ${esc(state.compareDescId)}</span>
+          <span class="leg-item"><i class="sw" style="background:#4f46e5"></i>Substitutions (${mutCount}) on ${pairTxt}</span>
           <span class="leg-item"><i class="sw" style="background:#cbd5e1"></i>Conserved / Unmapped</span>
         `;
       } else if (state.colorMode === "altall") {
@@ -435,6 +516,304 @@
       }
     }
 
+    function renderDistListHtml(analysisObj, aaSite, limit = 6) {
+      const siteObj = analysisObj?.sites[aaSite - 1];
+      if (!siteObj) return `<div class="muted small-note">No site data at column ${aaSite}.</div>`;
+      const dist = Analysis.getSiteDistribution(analysisObj, aaSite);
+      const gapItem = dist.find((d) => d.isGap);
+      const charItems = dist.filter((d) => !d.isGap);
+      const renderRow = (item, threshVal) => {
+        const pct = (item.prob * 100).toFixed(1);
+        const col = item.isGap ? "#64748b" : GeneticCode.getResidueColor(item.state, "AA");
+        const lbl = item.isGap ? "Gap (-)" : item.state;
+        return `
+          <div class="dist-row">
+            <div class="dist-state mono">${esc(lbl)}</div>
+            <div class="dist-track">
+              <div class="dist-fill" style="width:${Math.max(0.5, item.prob * 100).toFixed(2)}%;background:${col}"></div>
+              <div class="dist-thresh" style="left:${(threshVal * 100).toFixed(1)}%"></div>
+            </div>
+            <div class="dist-prob mono">${item.prob.toFixed(3)} <span class="muted">(${pct}%)</span></div>
+          </div>
+        `;
+      };
+      if (siteObj.isGap) {
+        const gapBar = gapItem ? `<div class="dist-gap-box">${renderRow(gapItem, state.minGapProb)}</div>` : "";
+        const condRows = charItems.slice(0, Math.max(3, limit - 2)).map((it) => renderRow(it, state.minProb)).join("");
+        return `
+          ${gapBar}
+          <div class="dist-section-label">Conditional AA probabilities (if non-gap)</div>
+          <div class="dist-list is-conditional">${condRows}</div>
+        `;
+      }
+      const rows = charItems.slice(0, limit).map((it) => renderRow(it, state.minProb)).join("");
+      const gapRow = gapItem && gapItem.prob >= 0.001 ? renderRow(gapItem, state.minGapProb) : "";
+      return `<div class="dist-list">${rows}${gapRow}</div>`;
+    }
+
+    function renderEntityDistHtml(entityId, aaSite, limit = 5) {
+      if (!state.dataset || !entityId) return "";
+      if (state.dataset.extantSeqs.has(entityId)) {
+        const states = Analysis.getExtantAlignedStates(state.dataset, entityId, "AA");
+        const st = states ? states[aaSite - 1] || "-" : "-";
+        const col = st === "-" ? "#94a3b8" : GeneticCode.getResidueColor(st, "AA");
+        return `
+          <div class="str-insp-col">
+            <h5>${esc(entityId)} <span class="badge-neutral">Extant</span></h5>
+            <div class="dist-row">
+              <div class="dist-state mono">${esc(st)}</div>
+              <div class="dist-track"><div class="dist-fill" style="width:100%;background:${col}"></div></div>
+              <div class="dist-prob mono">1.000</div>
+            </div>
+          </div>
+        `;
+      }
+      const an = Analysis.analyzeNode(state.dataset, entityId, {
+        minProb: state.minProb,
+        minGapProb: state.minGapProb,
+        alphabet: "AA",
+      });
+      if (!an) return "";
+      const siteObj = an.sites[aaSite - 1];
+      const tag = siteObj && siteObj.isGap ? `<span class="tag-gap">Gap</span>` : `<span class="badge-neutral">Anc</span>`;
+      return `
+        <div class="str-insp-col">
+          <h5>${esc(entityId)} ${tag}</h5>
+          ${renderDistListHtml(an, aaSite, limit)}
+        </div>
+      `;
+    }
+
+    function formatReadout(resi, chain, resn, bfactor) {
+      const mapping = state.mapping;
+      const aaSite = mapping && chain === state.chainId ? mapping.pdbToAaSite.get(resi) : null;
+      const nodeAnalysis = state.cachedNodeAnalysis;
+      const siteObj = aaSite && nodeAnalysis ? nodeAnalysis.sites[aaSite - 1] : null;
+      const mut = aaSite ? state.cachedMutByResi.get(resi) : null;
+      const refEntry = aaSite && state.refMap ? state.refMap[aaSite - 1] : null;
+      let extra = "";
+      if (state.colorMode === "mutations" && state.compareAncId && state.compareDescId && aaSite) {
+        extra = mut
+          ? ` · Aln <strong>${aaSite}</strong> · Mutation <code>${esc(mut.ancState)}→${esc(mut.descState)}</code>`
+          : ` · Aln <strong>${aaSite}</strong> · Conserved on ${esc(state.compareAncId)}→${esc(state.compareDescId)}`;
+      } else if (siteObj) {
+        extra = ` · Aln <strong>${aaSite}</strong> · ${esc(state.selectedNodeId)}: <code>${esc(siteObj.mlState)}</code> (Prob. ${siteObj.isGap ? siteObj.gapPP.toFixed(3) : siteObj.mlPP.toFixed(3)})`;
+      }
+      const refTxt = refEntry && refEntry.refPos ? ` · Ref #${refEntry.refPos}` : "";
+      return `<strong>${esc(resn)} ${resi}</strong> (Chain ${esc(chain)}, pLDDT ${(bfactor || 0).toFixed(1)})${extra}${refTxt}`;
+    }
+
+    function restorePinnedReadout() {
+      if (!els.readout) return;
+      const mapping = state.mapping;
+      const aaSite = toAaSite(state.selectedSite);
+      const resi = mapping ? mapping.aaSiteToPdb.get(aaSite) : undefined;
+      if (resi !== undefined && mapping.resiInfo.has(resi)) {
+        const info = mapping.resiInfo.get(resi);
+        els.readout.innerHTML = `Pinned: ${formatReadout(resi, info.chain, info.resn, info.bfactor)}`;
+      } else {
+        els.readout.textContent = "Hover or click any residue in 3D to inspect probabilities & sync";
+      }
+    }
+
+    function focusResidue(resi) {
+      if (!state.viewer || resi === undefined) return;
+      try {
+        state.viewer.zoomTo({ chain: state.chainId, resi }, 350);
+        state.viewer.render();
+      } catch (_e) {}
+    }
+
+    function renderInspector(hoverResi, isHover, atomMeta) {
+      const card = els.inspectorCard;
+      if (!card) return;
+      if (!state.parsed) {
+        card.innerHTML = "";
+        return;
+      }
+
+      const mapping = state.mapping;
+      const nodeAnalysis = state.cachedNodeAnalysis;
+      const pinnedAaSite = toAaSite(state.selectedSite);
+      const resi = isHover ? hoverResi : (mapping ? mapping.aaSiteToPdb.get(pinnedAaSite) : undefined);
+
+      if (isHover && hoverResi === null && atomMeta) {
+        card.innerHTML = `
+          <span class="str-insp-status is-hover">Hovering Chain ${esc(atomMeta.chain || "?")}</span>
+          <div class="muted small-note">Residue <strong>${esc(atomMeta.resn)} ${atomMeta.resi}</strong> is outside the selected chain (${esc(state.chainId)}). Switch chains above to inspect it.</div>
+        `;
+        return;
+      }
+
+      const aaSite = resi !== undefined && mapping ? mapping.pdbToAaSite.get(resi) : (!isHover ? pinnedAaSite : undefined);
+      const resInfo = resi !== undefined && mapping ? mapping.resiInfo.get(resi) : null;
+      const siteObj = aaSite && nodeAnalysis ? nodeAnalysis.sites[aaSite - 1] : null;
+
+      if (!aaSite || !siteObj) {
+        const pdbTxt = resInfo ? `${esc(resInfo.resn)} ${resInfo.resi}` : resi !== undefined ? `PDB #${resi}` : `Aln site #${pinnedAaSite}`;
+        card.innerHTML = `
+          <span class="str-insp-status ${isHover ? "is-hover" : "is-pinned"}">${isHover ? "Hovering 3D" : "Pinned site"}</span>
+          <div class="muted small-note"><strong>${pdbTxt}</strong> is unmapped in the alignment (${esc(state.structureName || "")}). Click a mapped residue or chip below to inspect ASR probabilities.</div>
+        `;
+        return;
+      }
+
+      const globalSite = toGlobalSite(aaSite);
+      const refEntry = state.refMap ? state.refMap[aaSite - 1] : null;
+      const col = siteObj.isGap ? "#64748b" : GeneticCode.getResidueColor(siteObj.mlState, "AA");
+      const seqPosTxt = siteObj.ungappedPos ? ` · ${esc(state.selectedNodeId)} #${siteObj.ungappedPos}` : " · Gap";
+      const refTxt = refEntry && refEntry.refPos ? ` · Ref #${refEntry.refPos}` : "";
+      const plddtVal = resInfo ? resInfo.bfactor.toFixed(1) : atomMeta ? (atomMeta.b || 0).toFixed(1) : null;
+      const pdbLabel = resInfo ? `${esc(resInfo.resn)} ${resInfo.resi}` : resi !== undefined ? `PDB #${resi}` : "Unmapped to 3D";
+
+      const mut = resi !== undefined ? state.cachedMutByResi.get(resi) : null;
+      const sw = resi !== undefined ? state.cachedSwapByResi.get(resi) : null;
+      let callout = "";
+      if (mut) {
+        callout += `<div class="str-insp-callout is-mut">Branch mutation (${esc(state.compareAncId)} → ${esc(state.compareDescId)}): <strong>${esc(mut.ancState)} → ${esc(mut.descState)}</strong> (min Prob. ${mut.minPP.toFixed(3)})</div>`;
+      }
+      if (sw) {
+        callout += `<div class="str-insp-callout is-swap">AltAll swap (≥ ${state.altAllThreshold.toFixed(2)}): <strong>${esc(sw.mlState)} → ${esc(sw.altState)}</strong> (2nd Prob. ${sw.altPP.toFixed(3)})</div>`;
+      }
+
+      let bodyHtml = "";
+      if (state.colorMode === "mutations" && state.compareAncId && state.compareDescId) {
+        bodyHtml = `
+          <div class="str-insp-dual">
+            ${renderEntityDistHtml(state.compareAncId, aaSite, 4)}
+            ${renderEntityDistHtml(state.compareDescId, aaSite, 4)}
+          </div>
+        `;
+      } else {
+        bodyHtml = `
+          <div class="muted small-note" style="margin-bottom:5px;">
+            <strong>${esc(state.selectedNodeId)}</strong> AA probabilities · Entropy <span class="mono">${siteObj.entropy.toFixed(2)}</span> bits
+          </div>
+          ${renderDistListHtml(nodeAnalysis, aaSite, 6)}
+        `;
+      }
+
+      const mapLbl = state.mapSiteOnTree ? "Mapped on Tree ×" : "Map on Tree";
+      const focusBtn = resi !== undefined ? `<button type="button" class="btn btn-subtle btn-xs" id="str-insp-focus">Focus 3D</button>` : "";
+
+      card.innerHTML = `
+        <span class="str-insp-status ${isHover ? "is-hover" : "is-pinned"}">${isHover ? `Hovering ${pdbLabel}` : `Pinned · Aln site #${aaSite}`}</span>
+        <div class="str-insp-head">
+          <div class="str-insp-badge" style="background:${col}">${esc(siteObj.mlState)}</div>
+          <div class="str-insp-meta">
+            <div><strong>${pdbLabel}</strong>${plddtVal ? ` <span class="muted">· pLDDT ${plddtVal}</span>` : ""}</div>
+            <div class="muted mono">Aln #${aaSite}${seqPosTxt}${refTxt}</div>
+          </div>
+        </div>
+        ${callout}
+        ${bodyHtml}
+        <div class="str-insp-actions">
+          <button type="button" class="btn ${state.mapSiteOnTree ? "btn-primary" : "btn-accent-outline"} btn-xs" id="str-insp-map">${mapLbl}</button>
+          <button type="button" class="btn btn-subtle btn-xs" id="str-insp-open">Site Prob. ↗</button>
+          ${focusBtn}
+        </div>
+      `;
+
+      card.querySelector("#str-insp-map")?.addEventListener("click", () => {
+        if (state.callbacks.onToggleMapSite) state.callbacks.onToggleMapSite(globalSite);
+      });
+      card.querySelector("#str-insp-open")?.addEventListener("click", () => {
+        if (state.callbacks.onOpenSiteTab) state.callbacks.onOpenSiteTab(globalSite);
+      });
+      card.querySelector("#str-insp-focus")?.addEventListener("click", () => focusResidue(resi));
+    }
+
+    function renderHotspotList() {
+      const host = els.hotspotList;
+      if (!host) return;
+      if (!state.parsed || !state.mapping) {
+        host.innerHTML = "";
+        return;
+      }
+
+      const pinnedAaSite = toAaSite(state.selectedSite);
+      let title = "";
+      let emptyMsg = "";
+      let items = [];
+
+      if (state.colorMode === "mutations") {
+        title = `Substitutions on 3D (${state.cachedMutByResi.size})`;
+        emptyMsg = state.compareAncId && state.compareDescId
+          ? `No mapped amino acid substitutions between ${esc(state.compareAncId)} and ${esc(state.compareDescId)}.`
+          : "Choose From & To above to list branch substitutions.";
+        items = Array.from(state.cachedMutByResi.entries())
+          .sort((a, b) => a[0] - b[0])
+          .map(([resi, m]) => ({
+            resi,
+            aaSite: m.site,
+            cls: "is-mut",
+            label: `${m.ancState}${resi}${m.descState}`,
+            title: `Aln #${m.site} (PDB ${resi}): ${m.ancState} (${m.ancPP.toFixed(2)}) → ${m.descState} (${m.descPP.toFixed(2)})`,
+          }));
+      } else if (state.colorMode === "altall") {
+        title = `AltAll Swaps on 3D (${state.cachedSwapByResi.size})`;
+        emptyMsg = `No AltAll swaps (2nd state ≥ ${state.altAllThreshold.toFixed(2)}) mapped onto this 3D chain.`;
+        items = Array.from(state.cachedSwapByResi.entries())
+          .sort((a, b) => a[0] - b[0])
+          .map(([resi, sw]) => ({
+            resi,
+            aaSite: sw.site,
+            cls: "is-swap",
+            label: `${sw.mlState}${resi}${sw.altState}`,
+            title: `Aln #${sw.site} (PDB ${resi}): ML ${sw.mlState} (${sw.mlPP.toFixed(2)}) → Alt ${sw.altState} (${sw.altPP.toFixed(2)})`,
+          }));
+      } else {
+        const na = state.cachedNodeAnalysis;
+        const uncertain = [];
+        if (na) {
+          for (const [resi, aaSite] of state.mapping.pdbToAaSite.entries()) {
+            const s = na.sites[aaSite - 1];
+            if (!s || s.isGap) continue;
+            if (s.mlPP < 0.80 || s.isAmbiguous) {
+              uncertain.push({ resi, s });
+            }
+          }
+          uncertain.sort((a, b) => a.s.mlPP - b.s.mlPP || a.resi - b.resi);
+        }
+        title = `Uncertain / Ambiguous (${uncertain.length})`;
+        emptyMsg = `${esc(state.selectedNodeId || "Selected node")} has no ambiguous or low-confidence (< 0.80) residues mapped on 3D.`;
+        items = uncertain.slice(0, 48).map(({ resi, s }) => ({
+          resi,
+          aaSite: s.site,
+          cls: s.mlPP < 0.50 ? "is-low" : "",
+          label: `#${resi} ${s.mlState} (${s.mlPP.toFixed(2)})`,
+          title: `PDB ${resi} · Aln #${s.site}: ML ${s.mlState} (${s.mlPP.toFixed(3)}), 2nd ${s.secondState} (${s.secondPP.toFixed(3)})`,
+        }));
+      }
+
+      const chipsHtml = items.length
+        ? `<div class="str-hotspot-chips">${items
+            .map(
+              (it) =>
+                `<button type="button" class="str-hotspot-chip ${it.cls} ${it.aaSite === pinnedAaSite ? "is-active" : ""}" data-resi="${it.resi}" data-aasite="${it.aaSite}" title="${esc(it.title)}">${esc(it.label)}</button>`
+            )
+            .join("")}</div>`
+        : `<div class="muted small-note">${emptyMsg}</div>`;
+
+      host.innerHTML = `
+        <div class="str-hotspot-title"><span>${esc(title)}</span></div>
+        ${chipsHtml}
+      `;
+
+      host.querySelectorAll(".str-hotspot-chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const resi = parseInt(btn.dataset.resi, 10);
+          const aaSite = parseInt(btn.dataset.aasite, 10);
+          if (state.callbacks.onSelectSite && Number.isFinite(aaSite)) {
+            state.callbacks.onSelectSite(toGlobalSite(aaSite));
+          }
+          if (Number.isFinite(resi)) {
+            focusResidue(resi);
+          }
+        });
+      });
+    }
+
     function render(reloadModel) {
       if (!els.emptyCard || !els.stageWrap) return;
       const has3DLib = !!root.$3Dmol;
@@ -448,50 +827,38 @@
 
       els.emptyCard.hidden = true;
       els.stageWrap.hidden = false;
-
-      const viewer = ensureViewer();
-      if (!viewer) return;
-
-      const isDark = document.documentElement.dataset.theme === "dark";
-      viewer.setBackgroundColor(isDark ? "#0f172a" : "#f8fafc");
-
-      if (reloadModel) {
-        viewer.clear();
-        viewer.addModel(state.rawText, state.parsed.format);
-      }
-
-      viewer.resize();
-      viewer.removeAllLabels();
-      viewer.removeAllShapes();
-      if (typeof viewer.removeAllSurfaces === "function") viewer.removeAllSurfaces();
+      if (els.branchBar) els.branchBar.hidden = state.colorMode !== "mutations";
 
       const mapping = state.mapping;
       const nodeAnalysis = state.dataset && state.selectedNodeId
         ? Analysis.analyzeNode(state.dataset, state.selectedNodeId, {
             minProb: state.minProb,
             minGapProb: state.minGapProb,
-            alphabet: state.alphabet,
+            alphabet: "AA",
           })
         : null;
+      state.cachedNodeAnalysis = nodeAnalysis;
 
-      // Collect mutations & AltAll swaps for active overlays
       const mutByResi = new Map();
+      let cmp = null;
       if (state.dataset && state.compareAncId && state.compareDescId && mapping) {
-        const cmp = Analysis.compareNodes(state.dataset, state.compareAncId, state.compareDescId, {
+        cmp = Analysis.compareNodes(state.dataset, state.compareAncId, state.compareDescId, {
           minProb: state.minProb,
           minGapProb: state.minGapProb,
-          alphabet: state.alphabet,
+          alphabet: "AA",
         });
         if (cmp) {
           for (const m of cmp.mutations) {
             if (m.type !== "substitution") continue;
-            const resi = mapping.alnToPdb.get(m.site);
+            const resi = mapping.aaSiteToPdb.get(m.site);
             if (resi !== undefined) {
               mutByResi.set(resi, m);
             }
           }
         }
       }
+      state.cachedCmp = cmp;
+      state.cachedMutByResi = mutByResi;
 
       const swapByResi = new Map();
       if (state.dataset && state.selectedNodeId && mapping) {
@@ -499,15 +866,51 @@
           altAllThreshold: state.altAllThreshold,
           minProb: state.minProb,
           minGapProb: state.minGapProb,
-          alphabet: state.alphabet,
+          alphabet: "AA",
         });
         if (alt) {
           for (const sw of alt.swaps) {
-            const resi = mapping.alnToPdb.get(sw.site);
+            const resi = mapping.aaSiteToPdb.get(sw.site);
             if (resi !== undefined) swapByResi.set(resi, sw);
           }
         }
       }
+      state.cachedSwapByResi = swapByResi;
+
+      if (els.summaryBadge && mapping) {
+        const pct = (mapping.identity * 100).toFixed(1);
+        els.summaryBadge.textContent = `${state.structureName} · Mapped ${mapping.matchedCount}/${mapping.totalPdbResidues} aa (${pct}% id to ${mapping.anchorId})`;
+      }
+      renderLegend(mutByResi.size, swapByResi.size);
+      renderInspector(state.hoveredResi, state.hoveredResi !== null, null);
+      renderHotspotList();
+      if (state.hoveredResi === null) restorePinnedReadout();
+
+      if (reloadModel) {
+        state.needsModelLoad = true;
+        state.needsZoom = true;
+      }
+      if (!els.canvas || els.canvas.clientWidth === 0 || els.canvas.clientHeight === 0) {
+        return;
+      }
+
+      const viewer = ensureViewer();
+      if (!viewer) return;
+
+      const isDark = document.documentElement.dataset.theme === "dark";
+      viewer.setBackgroundColor(isDark ? "#0f172a" : "#f8fafc");
+
+      const doReload = state.needsModelLoad;
+      if (doReload) {
+        viewer.clear();
+        viewer.addModel(state.rawText, state.parsed.format);
+        state.needsModelLoad = false;
+      }
+
+      viewer.resize();
+      viewer.removeAllLabels();
+      viewer.removeAllShapes();
+      if (typeof viewer.removeAllSurfaces === "function") viewer.removeAllSurfaces();
 
       const neutralCol = isDark ? "#475569" : "#cbd5e1";
       const mutCol = isDark ? "#818cf8" : "#4f46e5";
@@ -518,8 +921,8 @@
         if ((atom.chain || "A") !== targetChain) return neutralCol;
         if (state.colorMode === "plddt") return plddtColor(atom.b || 0);
         if (!mapping) return neutralCol;
-        const alnSite = mapping.pdbToAln.get(atom.resi);
-        if (!alnSite) return neutralCol;
+        const aaSite = mapping.pdbToAaSite.get(atom.resi);
+        if (!aaSite) return neutralCol;
 
         if (state.colorMode === "mutations") {
           return mutByResi.has(atom.resi) ? mutCol : neutralCol;
@@ -528,7 +931,7 @@
           return swapByResi.has(atom.resi) ? swapCol : neutralCol;
         }
         if (nodeAnalysis) {
-          const siteObj = nodeAnalysis.sites[alnSite - 1];
+          const siteObj = nodeAnalysis.sites[aaSite - 1];
           if (!siteObj) return neutralCol;
           if (siteObj.isGap) return "#94a3b8";
           return GeneticCode.confidenceBandColor(siteObj.mlPP);
@@ -577,15 +980,16 @@
       }
 
       // Highlight currently selected alignment site on 3D structure
-      const selResi = mapping ? mapping.alnToPdb.get(state.selectedSite) : undefined;
+      const pinnedAaSite = toAaSite(state.selectedSite);
+      const selResi = mapping ? mapping.aaSiteToPdb.get(pinnedAaSite) : undefined;
       if (state.highlightSelected && selResi !== undefined) {
         viewer.addStyle(
           { chain: targetChain, resi: selResi },
           { stick: { color: "#14b8a6", radius: 0.28 }, sphere: { color: "#14b8a6", radius: 0.55, opacity: 0.85 } }
         );
         if (state.showLabels) {
-          const siteObj = nodeAnalysis?.sites[state.selectedSite - 1];
-          const lblTxt = siteObj ? `Aln ${state.selectedSite}: ${siteObj.mlState} (${siteObj.mlPP.toFixed(2)})` : `PDB #${selResi}`;
+          const siteObj = nodeAnalysis?.sites[pinnedAaSite - 1];
+          const lblTxt = siteObj ? `Aln ${pinnedAaSite}: ${siteObj.mlState} (${siteObj.mlPP.toFixed(2)})` : `PDB #${selResi}`;
           viewer.addLabel(lblTxt, {
             fontSize: 11,
             backgroundColor: "rgba(15, 118, 110, 0.92)",
@@ -597,41 +1001,35 @@
       }
 
       viewer.setHoverable({}, true, (atom) => {
-        if (!els.readout || !atom) return;
-        const alnSite = mapping && (atom.chain || "A") === targetChain ? mapping.pdbToAln.get(atom.resi) : null;
-        const siteObj = alnSite && nodeAnalysis ? nodeAnalysis.sites[alnSite - 1] : null;
-        const refEntry = alnSite && state.refMap ? state.refMap[alnSite - 1] : null;
-        const mapTxt = siteObj
-          ? ` · Aln site <strong>${alnSite}</strong> · ${esc(state.selectedNodeId)}: <code>${esc(siteObj.mlState)}</code> (Prob. ${siteObj.isGap ? siteObj.gapPP.toFixed(3) : siteObj.mlPP.toFixed(3)})`
-          : "";
-        const refTxt = refEntry && refEntry.refPos ? ` · Ref #${refEntry.refPos}` : "";
-        els.readout.innerHTML =
-          `<strong>${esc(atom.resn)} ${atom.resi}</strong> (Chain ${esc(atom.chain || "A")}, pLDDT ${(atom.b || 0).toFixed(1)})${mapTxt}${refTxt}`;
+        if (!atom) return;
+        const ch = atom.chain || "A";
+        const key = `${ch}:${atom.resi}`;
+        if (key === state.lastHoveredKey) return;
+        state.lastHoveredKey = key;
+        state.hoveredResi = ch === targetChain ? atom.resi : null;
+        if (els.readout) els.readout.innerHTML = formatReadout(atom.resi, ch, atom.resn, atom.b);
+        renderInspector(state.hoveredResi, true, atom);
       }, () => {
-        if (els.readout) {
-          els.readout.textContent = "Hover or click any residue in 3D to sync with sequence & tree";
-        }
+        state.lastHoveredKey = null;
+        state.hoveredResi = null;
+        restorePinnedReadout();
+        renderInspector(null, false, null);
       });
 
       viewer.setClickable({}, true, (atom) => {
         if (!atom || !mapping || (atom.chain || "A") !== targetChain) return;
-        const alnSite = mapping.pdbToAln.get(atom.resi);
-        if (alnSite && state.callbacks.onSelectSite) {
-          state.callbacks.onSelectSite(alnSite);
+        const aaSite = mapping.pdbToAaSite.get(atom.resi);
+        if (aaSite && state.callbacks.onSelectSite) {
+          state.callbacks.onSelectSite(toGlobalSite(aaSite));
         }
       });
 
-      if (reloadModel) {
+      if (doReload || state.needsZoom) {
         viewer.zoomTo();
+        state.needsZoom = false;
       }
       viewer.spin(state.spinning ? "y" : false);
       viewer.render();
-
-      if (els.summaryBadge && mapping) {
-        const pct = (mapping.identity * 100).toFixed(1);
-        els.summaryBadge.textContent = `${state.structureName} · Mapped ${mapping.matchedCount}/${mapping.totalPdbResidues} aa (${pct}% id to ${mapping.anchorId})`;
-      }
-      renderLegend(mutByResi.size, swapByResi.size);
     }
 
     function resetCamera() {
@@ -649,16 +1047,19 @@
     return {
       setCallbacks,
       loadStructureText,
+      clearStructure,
+      hasStructure: () => !!state.parsed,
       update,
       render,
       setSelectedSite,
-      setChainId: (ch) => { state.chainId = ch; recomputeMapping(); render(false); },
-      setAnchorId: (id) => { state.anchorId = id; recomputeMapping(); render(false); },
+      setChainId: (ch) => { state.chainId = ch; state.hoveredResi = null; recomputeMapping(); render(false); },
+      setAnchorId: (id) => { state.anchorId = id; state.hoveredResi = null; recomputeMapping(); render(false); },
       setColorMode: (m) => { state.colorMode = m; render(false); },
       setStyleMode: (m) => { state.styleMode = m; render(false); },
       setHighlightSelected: (v) => { state.highlightSelected = !!v; render(false); },
       setShowLabels: (v) => { state.showLabels = !!v; render(false); },
       setSpinning: (v) => { state.spinning = !!v; if (state.viewer) state.viewer.spin(state.spinning ? "y" : false); },
+      focusResidue,
       resetCamera,
       snapshotPng,
     };

@@ -1639,6 +1639,29 @@ input[type="range"] { width: 92px; accent-color: var(--accent); cursor: pointer;
   flex-wrap: wrap;
   margin-bottom: 8px;
 }
+.str-branch-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--indigo-border);
+  border-radius: var(--radius-md);
+  background: var(--indigo-soft);
+}
+.str-branch-bar[hidden] { display: none; }
+.str-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 12px;
+  align-items: start;
+}
+@media (max-width: 1120px) {
+  .str-workspace { grid-template-columns: 1fr; }
+}
+.str-stage-col { min-width: 0; }
 .str-canvas-box {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -1648,13 +1671,126 @@ input[type="range"] { width: 92px; accent-color: var(--accent); cursor: pointer;
 .str-mol3d-canvas {
   position: relative;
   width: 100%;
-  height: 410px;
+  height: 440px;
 }
 #str-legend {
   border: 1px solid var(--border);
   border-top: 0;
   border-radius: 0 0 var(--radius-md) var(--radius-md);
 }
+.str-inspector {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sub);
+  display: flex;
+  flex-direction: column;
+  max-height: 525px;
+  overflow: hidden;
+}
+.str-insp-card {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  overflow-y: auto;
+  max-height: 330px;
+}
+.str-insp-status {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  margin-bottom: 6px;
+}
+.str-insp-status.is-hover {
+  background: var(--indigo-soft);
+  color: var(--indigo);
+  border: 1px solid var(--indigo-border);
+}
+.str-insp-status.is-pinned {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
+}
+.str-insp-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 8px;
+}
+.str-insp-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 800;
+  color: #ffffff;
+  flex: 0 0 34px;
+}
+.str-insp-meta { min-width: 0; font-size: 11.5px; line-height: 1.4; }
+.str-insp-meta strong { font-size: 12.5px; color: var(--ink); }
+.str-insp-callout {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 6px;
+  margin-bottom: 8px;
+}
+.str-insp-callout.is-mut { background: var(--indigo-soft); color: var(--indigo); border: 1px solid var(--indigo-border); }
+.str-insp-callout.is-swap { background: var(--amber-soft); color: var(--amber); border: 1px solid var(--amber); }
+.str-insp-dual { display: flex; flex-direction: column; gap: 8px; }
+.str-insp-col h5 { margin: 0 0 4px; font-size: 11.5px; font-weight: 700; color: var(--ink); }
+.str-insp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.str-hotspot-wrap {
+  padding: 8px 10px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 110px;
+}
+.str-hotspot-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+  margin-bottom: 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.str-hotspot-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.str-hotspot-chip {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+.str-hotspot-chip:hover { border-color: var(--accent); background: var(--surface-hover); }
+.str-hotspot-chip.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+.str-hotspot-chip.is-mut { border-color: var(--indigo-border); color: var(--indigo); }
+.str-hotspot-chip.is-mut.is-active { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+.str-hotspot-chip.is-swap { border-color: var(--amber); color: var(--amber); }
+.str-hotspot-chip.is-low { border-color: var(--coral); color: var(--coral); }
 
 /* Toast */
 .toast {

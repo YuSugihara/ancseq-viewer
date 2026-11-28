@@ -146,7 +146,7 @@
                 <span class="demo-arrow">Load Demo →</span>
               </span>
               <strong>AVR-Mgk Amino Acid ASR</strong>
-              <span class="demo-meta">16 sequences · 93 AA sites · CPREV+G4 · Bootstrap mapped</span>
+              <span class="demo-meta">16 sequences · 93 AA sites · CPREV+G4 · Bootstrap mapped · AlphaFold2 3D structure</span>
             </button>
             <button type="button" class="demo-card" id="btn-demo-dna">
               <span class="demo-card-top">
@@ -154,7 +154,7 @@
                 <span class="demo-arrow">Load Demo →</span>
               </span>
               <strong>AVR-Mgk Nucleotide &amp; Codon ASR</strong>
-              <span class="demo-meta">16 sequences · 279 nt / 93 codons · HKY+G4 · Live AA/Codon/DNA views</span>
+              <span class="demo-meta">16 sequences · 279 nt / 93 codons · HKY+G4 · Live AA/Codon/DNA + 3D views</span>
             </button>
           </div>
         </div>
@@ -546,7 +546,7 @@
           <!-- Tab 5: 3D Structure Mapping -->
           <div class="view-pane" id="pane-structure" role="tabpanel" hidden>
             <div class="tab-explain">
-              Map ancestral posterior probabilities, branch mutations, or AltAll swaps onto an experimental or AlphaFold 3D structure (<code>.pdb</code> / <code>.cif</code>). Click any residue in 3D to sync with the alignment and tree.
+              Explore ancestral reconstructions in 3D space: hover any residue on the structure to inspect its amino acid posterior probabilities for the active node, or switch to <strong>Branch Mutations</strong> / <strong>AltAll Swaps</strong> to locate where evolutionary changes occur.
             </div>
             <div class="msa-notice" id="str-offline-notice" hidden>
               3Dmol.js WebGL library is not bundled inside standalone offline HTML exports; open the hosted <code>ancseq-viewer</code> page to use interactive 3D structure mapping.
@@ -556,10 +556,9 @@
               <div class="str-dropzone" id="str-dropzone">
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
                 <h3>Drop a <code>.pdb</code> or <code>.cif</code> structure file here</h3>
-                <p class="muted small-note">Automatically aligns the 3D chain (including mature/truncated domains) to your dataset and projects ASR confidence, mutations, and AltAll sites.</p>
+                <p class="muted small-note">Automatically aligns your 3D chain (including mature or truncated domains) to this dataset so you can inspect per-site posterior probabilities and branch mutations in 3D.</p>
                 <div class="loader-actions">
                   <button type="button" class="btn btn-primary btn-sm" id="btn-str-pick">Select .pdb / .cif File</button>
-                  <button type="button" class="btn btn-accent-outline btn-sm" id="btn-str-demo">Load AVR-Mgk1 AlphaFold2 Demo Structure</button>
                 </div>
                 <input type="file" id="input-str-file" accept=".pdb,.cif,.mmcif,.ent,.gz" hidden>
               </div>
@@ -583,6 +582,19 @@
                   <select id="str-chain-select" class="select-compact" aria-label="Structure chain"></select>
                   <select id="str-anchor-select" class="select-compact" aria-label="Alignment anchor sequence"></select>
                   <button type="button" class="btn btn-subtle btn-xs" id="btn-str-change">Load Another PDB</button>
+                  <button type="button" class="btn btn-subtle btn-xs" id="btn-str-clear" title="Unload 3D structure">Remove</button>
+                </div>
+              </div>
+
+              <div class="str-branch-bar" id="str-branch-bar" hidden>
+                <div class="cmp-select-group">
+                  <label class="cmp-lbl">From <select id="str-cmp-anc" class="select-compact"></select></label>
+                  <button type="button" class="btn btn-subtle btn-xs" id="str-cmp-swap" title="Swap ancestor and descendant">⇄</button>
+                  <label class="cmp-lbl">To <select id="str-cmp-desc" class="select-compact"></select></label>
+                </div>
+                <div class="pane-controls">
+                  <button type="button" class="btn btn-subtle btn-xs" id="str-cmp-parent">Parent → Selected</button>
+                  <button type="button" class="btn btn-subtle btn-xs" id="str-cmp-root">Root → Selected</button>
                 </div>
               </div>
 
@@ -599,11 +611,19 @@
                 </div>
               </div>
 
-              <div class="msa-readout mono" id="str-readout">Hover or click any residue in 3D to sync with sequence &amp; tree</div>
-              <div class="str-canvas-box">
-                <div id="str-mol3d-canvas" class="str-mol3d-canvas"></div>
+              <div class="str-workspace">
+                <div class="str-stage-col">
+                  <div class="msa-readout mono" id="str-readout">Hover or click any residue in 3D to inspect probabilities &amp; sync</div>
+                  <div class="str-canvas-box">
+                    <div id="str-mol3d-canvas" class="str-mol3d-canvas"></div>
+                  </div>
+                  <div class="plot-legend" id="str-legend"></div>
+                </div>
+                <aside class="str-inspector" id="str-inspector" aria-label="3D residue inspector">
+                  <div class="str-insp-card" id="str-inspector-card"></div>
+                  <div class="str-hotspot-wrap" id="str-hotspot-list"></div>
+                </aside>
               </div>
-              <div class="plot-legend" id="str-legend"></div>
             </div>
           </div>
         </section>
