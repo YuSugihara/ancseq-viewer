@@ -209,13 +209,14 @@
               fill: pal.gapFill,
             })
           );
-          const gH = Math.max(2, s.gapPP * 18);
+          const gH = Math.max(1, s.gapPP * plotH);
+          const gY = padT + plotH - gH;
           gapOverlayG.appendChild(
             el("rect", {
               x: x.toFixed(2),
-              y: padT,
+              y: gY.toFixed(2),
               width: w.toFixed(2),
-              height: gH.toFixed(1),
+              height: gH.toFixed(2),
               fill: pal.gapTick,
               rx: barW >= 4 ? 1.5 : 0,
             })
@@ -233,6 +234,19 @@
               rx: barW >= 4 ? 1.5 : 0,
             })
           );
+          if (s.gapPP >= 0.05) {
+            const tickY = padT + (1 - s.gapPP) * plotH;
+            gapOverlayG.appendChild(
+              el("line", {
+                x1: x.toFixed(2),
+                y1: tickY.toFixed(2),
+                x2: (x + w).toFixed(2),
+                y2: tickY.toFixed(2),
+                stroke: pal.gapTick,
+                "stroke-width": 1.6,
+              })
+            );
+          }
           if (s.isAmbiguous) {
             const cx = x + w / 2;
             const cy = Math.max(padT + 4, y - 5);
@@ -302,10 +316,11 @@
         const s = siteFromMouse(evt);
         if (!s || !els.plotTooltip) return;
         const uTxt = s.ungappedPos ? `Seq pos #${s.ungappedPos}` : "Inferred gap";
-        const altTxt = s.secondState ? `<br>2nd: <code>${s.secondState}</code> (${s.secondPP.toFixed(3)})` : "";
+        const altTxt = !s.isGap && s.secondState ? `<br>2nd: <code>${s.secondState}</code> (${s.secondPP.toFixed(3)})` : "";
+        const gapTxt = `<br>Gap Prob.: ${s.gapPP.toFixed(3)}`;
         els.plotTooltip.innerHTML =
           `<strong>Aln site ${s.site}</strong> (${uTxt})<br>` +
-          `ML: <code>${s.mlState}</code> (${s.isGap ? `gap ${s.gapPP.toFixed(3)}` : s.mlPP.toFixed(3)})${altTxt}`;
+          `ML: <code>${s.mlState}</code> (${s.isGap ? `gap ${s.gapPP.toFixed(3)}` : s.mlPP.toFixed(3)})${altTxt}${s.isGap ? "" : gapTxt}`;
         els.plotTooltip.hidden = false;
         const hostRect = host.getBoundingClientRect();
         const relX = evt.clientX - hostRect.left;

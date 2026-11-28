@@ -778,6 +778,15 @@ input[type="range"] { width: 92px; accent-color: var(--accent); cursor: pointer;
     display: flex;
     flex-direction: column;
   }
+  .tree-pane > .card-header,
+  .tree-pane > .tree-mode-bar,
+  .tree-pane > .tree-subtoolbar,
+  .tree-pane > .tree-toggles,
+  .tree-pane > .tree-hover-bar,
+  .tree-pane > .tree-legend,
+  .analysis-pane > .analysis-tabbar {
+    flex: 0 0 auto;
+  }
   .tree-stage {
     flex: 1 1 auto;
     min-height: 0;
@@ -1015,9 +1024,10 @@ input[type="range"] { width: 92px; accent-color: var(--accent); cursor: pointer;
 
 /* Analysis Tabs */
 .analysis-tabbar {
+  flex: 0 0 auto;
   display: flex;
-  gap: 4px;
-  padding: 8px 10px 0;
+  gap: 6px;
+  padding: 10px 14px 0;
   background: var(--surface-sub);
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
@@ -1030,14 +1040,17 @@ input[type="range"] { width: 92px; accent-color: var(--accent); cursor: pointer;
   border-bottom: 0;
   border-radius: 8px 8px 0 0;
   background: transparent;
-  padding: 8px 14px;
+  padding: 9px 16px;
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--ink-muted);
   cursor: pointer;
   white-space: nowrap;
   position: relative;
+  top: 1px;
+  transition: color 0.12s, background 0.12s;
+}
   top: 1px;
   transition: color 0.12s, background 0.12s;
 }
