@@ -244,8 +244,15 @@
            <span class="cmp-pill">Syn: <strong>${cmp.counts.synonymous}</strong></span>`
         : "";
 
+      const inspectBtns =
+        (!cmp.ancIsExtant ? `<button type="button" class="btn btn-subtle btn-xs" id="cmp-inspect-anc">Inspect ${esc(cmp.ancId)}</button>` : "") +
+        (!cmp.descIsExtant ? `<button type="button" class="btn btn-subtle btn-xs" id="cmp-inspect-desc">Inspect ${esc(cmp.descId)}</button>` : "");
+
       els.summaryHost.innerHTML = `
-        <div class="cmp-path-line"><strong>Path:</strong> <span class="mono">${esc(pathStr)}</span></div>
+        <div class="cmp-path-line" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span><strong>Path:</strong> <span class="mono">${esc(pathStr)}</span></span>
+          <span class="pane-controls">${inspectBtns}</span>
+        </div>
         <div class="cmp-pills">
           <span class="cmp-pill">Total changes: <strong>${cmp.counts.total}</strong></span>
           <span class="cmp-pill">Substitutions: <strong>${cmp.counts.substitutions}</strong></span>
@@ -255,6 +262,13 @@
           <span class="cmp-pill">High conf (Prob. ≥ 0.80): <strong>${cmp.counts.highConf}</strong></span>
         </div>
       `;
+
+      els.summaryHost.querySelector("#cmp-inspect-anc")?.addEventListener("click", () => {
+        if (state.callbacks.onInspectNode) state.callbacks.onInspectNode(cmp.ancId);
+      });
+      els.summaryHost.querySelector("#cmp-inspect-desc")?.addEventListener("click", () => {
+        if (state.callbacks.onInspectNode) state.callbacks.onInspectNode(cmp.descId);
+      });
 
       const rows = getFilteredMutations(cmp);
       state.lastFilteredRows = rows;

@@ -487,9 +487,10 @@
             const ppTxt = summary ? summary.meanPP.toFixed(3) : "—";
             const ambTxt = summary ? `${summary.ambiguousCount} ambig · ${summary.gapCount} gaps` : "No table";
             const bootTxt = node.bootstrap ? ` · Support: ${esc(node.bootstrap)}` : "";
+            const exitHint = state.activeTab === "compare" ? " · <em>Click to inspect node (exits Compare)</em>" : "";
             setHoverBar(
               `<strong>${esc(node.id)}</strong> (${node.leafCount} tips) · ` +
-                `Mean Posterior Prob.: <span class="mono">${ppTxt}</span> · ${ambTxt}${bootTxt}`
+                `Mean Posterior Prob.: <span class="mono">${ppTxt}</span> · ${ambTxt}${bootTxt}${exitHint}`
             );
           };
           const onNodeClick = (evt) => {

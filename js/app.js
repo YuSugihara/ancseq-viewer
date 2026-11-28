@@ -390,6 +390,9 @@
   function selectNode(nodeId) {
     if (!state.dataset || !state.dataset.probs[nodeId]) return;
     state.selectedNodeId = nodeId;
+    if (state.activeTab === "compare") {
+      switchTab("sites");
+    }
     renderAllViews();
   }
 
@@ -474,6 +477,7 @@
       onSelectSite: (site) => selectSite(site),
       onToggleMapSite: () => toggleMapSite(),
       onOpenSiteTab: (site) => jumpToSite(site),
+      onInspectNode: (nodeId) => selectNode(nodeId),
     });
 
     state.sequenceView = SequenceView.createSequenceView({
