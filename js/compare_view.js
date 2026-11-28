@@ -181,7 +181,7 @@
       host.innerHTML = `
         <div class="subpanel-bar">
           <div class="pane-controls">
-            <span class="subpanel-title">Inline Mutation Inspector · Site ${mut.site}</span>
+            <span class="subpanel-title">Inline Mutation Inspector · Aln site ${mut.site}</span>
             <span class="badge-neutral mono">${esc(mut.ancState)} → ${esc(mut.descState)}</span>
             <span class="muted small-note">(${idx + 1} of ${rows.length} shown changes)</span>
           </div>
@@ -294,21 +294,22 @@
 
       const isCodon = state.alphabet === "CODON";
       const cols = [
-        { key: "site", label: "Site", num: true },
-        { key: "ancPos", label: `${state.ancId} Pos`, num: true },
-        { key: "descPos", label: `${state.descId} Pos`, num: true },
+        { key: "site", label: "Aln site", num: true },
+        { key: "ancPos", label: `${state.ancId} Seq pos`, num: true },
+        { key: "descPos", label: `${state.descId} Seq pos`, num: true },
         { key: "change", label: "Change", num: false },
         ...(isCodon ? [{ key: "aaChange", label: "AA Change", num: false }] : []),
         { key: "type", label: "Type", num: false },
         { key: "ancPP", label: "Anc Prob.", num: true },
         { key: "descPP", label: "Desc Prob.", num: true },
-        { key: "minPP", label: "Min Prob.", num: true },
+        { key: "minPP", label: "Lower of anc/desc", tip: "Lower posterior probability between ancestor and descendant: min(Anc Prob., Desc Prob.)", num: true },
       ];
 
       const ths = cols
         .map((c) => {
           const arrow = state.sortCol === c.key ? (state.sortAsc ? " ▲" : " ▼") : "";
-          return `<th class="${c.num ? "num" : ""}" data-col="${c.key}">${esc(c.label)}${arrow}</th>`;
+          const tipAttr = c.tip ? ` title="${esc(c.tip)}"` : "";
+          return `<th class="${c.num ? "num" : ""}" data-col="${c.key}"${tipAttr}>${esc(c.label)}${arrow}</th>`;
         })
         .join("");
 

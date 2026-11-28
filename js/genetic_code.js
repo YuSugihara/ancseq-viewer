@@ -128,21 +128,17 @@
     return `rgb(${r}, ${g}, ${b})`;
   }
 
-  // Viridian -> Teal -> Amber -> Rose-Coral scientific confidence gradient
-  function confidenceColor(pp) {
+  // Unified 4-bin colorblind-friendly Posterior Probability scale (matching Site Plot & Tree)
+  function confidenceBandColor(pp) {
     if (pp === null || pp === undefined || Number.isNaN(pp)) return "#94a3b8";
-    const v = Math.max(0, Math.min(1, pp));
-    if (v >= 0.90) return lerpColor("#0d9488", "#0f766e", (v - 0.90) / 0.10);
-    if (v >= 0.75) return lerpColor("#d97706", "#0d9488", (v - 0.75) / 0.15);
-    if (v >= 0.50) return lerpColor("#e11d48", "#d97706", (v - 0.50) / 0.25);
-    return "#e11d48";
+    if (pp >= 0.90) return "#0f766e"; // Deep Teal
+    if (pp >= 0.80) return "#0284c7"; // Sky Blue
+    if (pp >= 0.50) return "#d97706"; // Warm Amber
+    return "#dc2626";                 // Crimson
   }
 
-  function confidenceBandColor(pp) {
-    if (pp >= 0.90) return "#0f766e";
-    if (pp >= 0.80) return "#0d9488";
-    if (pp >= 0.50) return "#d97706";
-    return "#e11d48";
+  function confidenceColor(pp) {
+    return confidenceBandColor(pp);
   }
 
   function confidenceLabel(pp) {

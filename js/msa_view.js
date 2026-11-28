@@ -32,8 +32,8 @@
       siteMap: null,
       treeMode: "phylogram",
       treeLadderize: "up",
-      treeShowLabels: true,
-      treeShowBoot: true,
+      treeLabelMode: "smart",
+      treeBootMode: "all",
       treeColorByPP: true,
       refRow: null,
       listRows: [],
@@ -174,8 +174,8 @@
       siteMap,
       treeMode,
       treeLadderize,
-      treeShowLabels,
-      treeShowBoot,
+      treeLabelMode,
+      treeBootMode,
       treeColorByPP,
     }) {
       state.dataset = dataset;
@@ -188,8 +188,8 @@
       if (siteMap !== undefined) state.siteMap = siteMap;
       if (treeMode !== undefined) state.treeMode = treeMode;
       if (treeLadderize !== undefined) state.treeLadderize = treeLadderize;
-      if (treeShowLabels !== undefined) state.treeShowLabels = treeShowLabels;
-      if (treeShowBoot !== undefined) state.treeShowBoot = treeShowBoot;
+      if (treeLabelMode !== undefined) state.treeLabelMode = treeLabelMode;
+      if (treeBootMode !== undefined) state.treeBootMode = treeBootMode;
       if (treeColorByPP !== undefined) state.treeColorByPP = treeColorByPP;
 
       buildRows();
@@ -342,8 +342,8 @@
         state.alignedTreeView.setOptions({
           mode: state.treeMode,
           ladderize: state.treeLadderize,
-          showNodeLabels: state.treeShowLabels,
-          showBootstrap: state.treeShowBoot,
+          labelMode: state.treeLabelMode,
+          bootMode: state.treeBootMode,
           colorByPP: state.treeColorByPP,
           siteMap: state.siteMap,
           alignMode: true,

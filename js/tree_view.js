@@ -31,33 +31,42 @@
       ? {
           bg: "#111827",
           branch: "#64748b",
-          path: "#fb7185",
+          path: "#818cf8",
           accent: "#14b8a6",
           tipText: "#f1f5f9",
-          tipMatch: "#fb7185",
+          tipMatch: "#fbbf24",
           nodeLabel: "#cbd5e1",
           bootText: "#94a3b8",
           scaleText: "#94a3b8",
           nodeStroke: "#111827",
-          mutPillBg: "#4c0519",
-          mutPillStroke: "#fb7185",
-          mutPillText: "#ffe4e6",
+          mutPillBg: "#1e1b4b",
+          mutPillStroke: "#818cf8",
+          mutPillText: "#e0e7ff",
         }
       : {
           bg: "#ffffff",
           branch: "#64748b",
-          path: "#e11d48",
+          path: "#4f46e5",
           accent: "#0f766e",
           tipText: "#0f172a",
-          tipMatch: "#e11d48",
+          tipMatch: "#d97706",
           nodeLabel: "#334155",
           bootText: "#64748b",
           scaleText: "#475569",
           nodeStroke: "#ffffff",
-          mutPillBg: "#fff1f2",
-          mutPillStroke: "#e11d48",
-          mutPillText: "#9f1239",
+          mutPillBg: "#eef2ff",
+          mutPillStroke: "#4f46e5",
+          mutPillText: "#312e81",
         };
+  }
+
+  function parseBootMin(bootStr) {
+    if (!bootStr) return null;
+    const nums = String(bootStr)
+      .split("/")
+      .map((s) => parseFloat(s))
+      .filter((n) => Number.isFinite(n));
+    return nums.length ? Math.min(...nums) : null;
   }
 
   function createTreeView(containerEl, legendEl, hoverBarEl) {
@@ -69,8 +78,8 @@
       compareDescId: null,
       mode: "phylogram",
       ladderize: "up",
-      showBootstrap: true,
-      showNodeLabels: true,
+      bootMode: "all",   // 'all' | 'lt95' | 'off'
+      labelMode: "smart", // 'smart' | 'all' | 'off'
       colorByPP: true,
       zoom: 1.0,
       searchQuery: "",
@@ -129,21 +138,22 @@
       const nLeaves = tree.leaves.length;
 
       let rowH, padTop, padBottom, padLeft, labelMargin, hostW, plotW, W, H;
+      const showAnyLabel = state.labelMode !== "off";
       if (state.alignMode) {
         rowH = state.fixedRowH || 20;
         padTop = rowH / 2;
         padBottom = rowH / 2;
-        padLeft = state.showNodeLabels ? (state.siteMap ? 82 : 56) : (state.siteMap ? 38 : 20);
+        padLeft = showAnyLabel ? (state.siteMap ? 84 : 58) : (state.siteMap ? 40 : 22);
         labelMargin = 16;
         hostW = Math.max(240, containerEl.clientWidth || 300);
         plotW = Math.max(120, hostW - padLeft - labelMargin);
         W = padLeft + plotW + labelMargin;
         H = nLeaves * rowH;
       } else {
-        rowH = Math.max(20, Math.round(26 * state.zoom));
+        rowH = Math.max(22, Math.round(27 * state.zoom));
         padTop = 24;
         padBottom = 36;
-        padLeft = state.showNodeLabels ? (state.siteMap ? 88 : 64) : (state.siteMap ? 40 : 28);
+        padLeft = showAnyLabel ? (state.siteMap ? 92 : 66) : (state.siteMap ? 42 : 28);
 
         let maxLabelChars = 10;
         for (const l of tree.leaves) {
@@ -222,18 +232,16 @@
         return;
       }
 
-      const stops = [0.4, 0.55, 0.7, 0.85, 0.95, 1.0].map((v) => GeneticCode.confidenceColor(v));
-      const grad = `linear-gradient(90deg, ${stops.join(", ")})`;
       const scaleTxt = usePhylogram && maxDist > 0
         ? `<span class="tree-scale-note">Depth: ${maxDist.toFixed(3)} subst/site</span>`
         : `<span class="tree-scale-note">Cladogram (equalized tips)</span>`;
       legendEl.innerHTML = `
         <div class="tree-legend-row">
           <span class="leg-title" title="Mean empirical Bayes posterior probability across non-gap sites">Node Mean Posterior Prob.:</span>
-          <div class="pp-colorbar-stack" title="Color scale for internal node Mean Posterior Probability across non-gap sites">
-            <span class="pp-grad-bar" style="background:${grad}"></span>
-            <div class="pp-grad-labels"><span>&lt;0.5</span><span>0.75</span><span>0.90</span><span>1.0</span></div>
-          </div>
+          <span class="leg-item"><i class="sw" style="background:#0f766e"></i>≥ 0.90</span>
+          <span class="leg-item"><i class="sw" style="background:#0284c7"></i>0.80–0.90</span>
+          <span class="leg-item"><i class="sw" style="background:#d97706"></i>0.50–0.80</span>
+          <span class="leg-item"><i class="sw" style="background:#dc2626"></i>&lt; 0.50</span>
           ${scaleTxt}
         </div>
       `;
@@ -277,15 +285,15 @@
           .tree-branch { fill: none; stroke: ${pal.branch}; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
           .tree-branch.is-path { stroke: ${pal.path}; stroke-width: 2.8; }
           .tree-branch-hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
-          .tree-tip-text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 11.5px; fill: ${pal.tipText}; cursor: pointer; }
+          .tree-tip-text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 12px; fill: ${pal.tipText}; cursor: pointer; }
           .tree-tip-text.is-match { fill: ${pal.tipMatch}; font-weight: 700; }
-          .tree-tip-text.is-compare { fill: ${pal.accent}; font-weight: 700; text-decoration: underline; }
-          .tree-node-lbl { font-family: Menlo, Consolas, monospace; font-size: 9.5px; font-weight: 600; fill: ${pal.nodeLabel}; paint-order: stroke; stroke: ${pal.bg}; stroke-width: 3.5px; stroke-linejoin: round; cursor: pointer; }
+          .tree-tip-text.is-compare { fill: ${pal.path}; font-weight: 700; text-decoration: underline; }
+          .tree-node-lbl { font-family: Menlo, Consolas, monospace; font-size: 10.5px; font-weight: 600; fill: ${pal.nodeLabel}; paint-order: stroke; stroke: ${pal.bg}; stroke-width: 3.5px; stroke-linejoin: round; cursor: pointer; }
           .tree-node-lbl.is-selected { fill: ${pal.accent}; font-weight: 800; }
-          .tree-boot-lbl { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 9px; font-weight: 600; fill: ${pal.bootText}; paint-order: stroke; stroke: ${pal.bg}; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+          .tree-boot-lbl { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 9.5px; font-weight: 600; fill: ${pal.bootText}; paint-order: stroke; stroke: ${pal.bg}; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
           .tree-mut-rect { fill: ${pal.mutPillBg}; stroke: ${pal.mutPillStroke}; stroke-width: 1; rx: 3; }
-          .tree-mut-text { font-family: Menlo, Consolas, monospace; font-size: 9px; font-weight: 700; fill: ${pal.mutPillText}; pointer-events: none; }
-          .tree-scale-text { font-family: Menlo, Consolas, monospace; font-size: 10px; fill: ${pal.scaleText}; }
+          .tree-mut-text { font-family: Menlo, Consolas, monospace; font-size: 9.5px; font-weight: 700; fill: ${pal.mutPillText}; pointer-events: none; }
+          .tree-scale-text { font-family: Menlo, Consolas, monospace; font-size: 10.5px; fill: ${pal.scaleText}; }
         `)
       );
 
@@ -343,12 +351,16 @@
 
         const segLen = cPos.x - pPos.x;
 
-        if (state.showBootstrap && !node.isLeaf && node.bootstrap && segLen >= 20) {
-          const bx = pPos.x + segLen * 0.48;
-          const by = cPos.y + 10.5;
-          bootLayer.appendChild(
-            el("text", { x: bx.toFixed(1), y: by.toFixed(1), "text-anchor": "middle", class: "tree-boot-lbl" }, node.bootstrap)
-          );
+        if (state.bootMode !== "off" && !node.isLeaf && node.bootstrap && segLen >= 20) {
+          const minBoot = parseBootMin(node.bootstrap);
+          const showThisBoot = state.bootMode === "all" || (minBoot !== null && minBoot < 95);
+          if (showThisBoot) {
+            const bx = pPos.x + segLen * 0.48;
+            const by = cPos.y + 11;
+            bootLayer.appendChild(
+              el("text", { x: bx.toFixed(1), y: by.toFixed(1), "text-anchor": "middle", class: "tree-boot-lbl" }, node.bootstrap)
+            );
+          }
         }
 
         // Draw evolutionary transition pill on mutated branches when Site Map is active
@@ -562,9 +574,10 @@
           nodeHit.addEventListener("click", onNodeClick);
           nodeLayer.appendChild(nodeHit);
 
-          const wantLabel = (state.showNodeLabels || nodeState) && state.dataset.probs[node.id];
+          const showNodeId = state.labelMode !== "off";
+          const wantLabel = (showNodeId || nodeState) && state.dataset.probs[node.id];
           if (wantLabel) {
-            const labelTxt = state.showNodeLabels
+            const labelTxt = showNodeId
               ? nodeState
                 ? `${node.id} [${nodeState.state}]`
                 : node.id
@@ -573,7 +586,8 @@
             const ly = pos.y - 6.5;
             const collidesLabel = placedLabels.some((p) => Math.abs(p.x - lx) < 48 && Math.abs(p.y - ly) < 12);
             const collidesMut = placedMutPills.some((p) => Math.abs(p.x - (lx - 18)) < 36 && Math.abs(p.y - ly) < 14);
-            if ((!collidesLabel && !collidesMut) || isSelected) {
+            const forceShow = isSelected || isCmp || isMatch || state.labelMode === "all";
+            if ((!collidesLabel && !collidesMut) || forceShow) {
               placedLabels.push({ x: lx, y: ly });
               const lbl = el(
                 "text",

@@ -35,7 +35,7 @@
           gapFill: "#1e293b",
           gapTick: "#64748b",
           cursor: "#14b8a6",
-          ambigDot: "#fb7185",
+          ambigDot: "#818cf8",
         }
       : {
           axis: "#cbd5e1",
@@ -44,7 +44,7 @@
           gapFill: "#f1f5f9",
           gapTick: "#94a3b8",
           cursor: "#0f766e",
-          ambigDot: "#e11d48",
+          ambigDot: "#4f46e5",
         };
   }
 
@@ -301,10 +301,10 @@
       hitRect.addEventListener("mousemove", (evt) => {
         const s = siteFromMouse(evt);
         if (!s || !els.plotTooltip) return;
-        const uTxt = s.ungappedPos ? `Ungapped #${s.ungappedPos}` : "Inferred gap";
+        const uTxt = s.ungappedPos ? `Seq pos #${s.ungappedPos}` : "Inferred gap";
         const altTxt = s.secondState ? `<br>2nd: <code>${s.secondState}</code> (${s.secondPP.toFixed(3)})` : "";
         els.plotTooltip.innerHTML =
-          `<strong>Site ${s.site}</strong> (${uTxt})<br>` +
+          `<strong>Aln site ${s.site}</strong> (${uTxt})<br>` +
           `ML: <code>${s.mlState}</code> (${s.isGap ? `gap ${s.gapPP.toFixed(3)}` : s.mlPP.toFixed(3)})${altTxt}`;
         els.plotTooltip.hidden = false;
         const hostRect = host.getBoundingClientRect();
@@ -347,7 +347,7 @@
 
       const statusBadge = siteObj.isGap
         ? `<span class="tag-gap">Inferred Gap</span>`
-        : `<span class="badge-neutral">Ungapped #${siteObj.ungappedPos}</span>`;
+        : `<span class="badge-neutral">Seq pos #${siteObj.ungappedPos}</span>`;
       const ambBadge = siteObj.isAmbiguous ? `<span class="tag-ambig">Ambiguous</span>` : "";
       const heroColor = siteObj.isGap
         ? "#64748b"
@@ -407,7 +407,7 @@
           <div class="detail-hero">
             <span class="hero-state-tile" style="background:${heroColor}">${esc(siteObj.mlState)}</span>
             <div>
-              <h4>Site ${siteObj.site} ${statusBadge} ${ambBadge}</h4>
+              <h4>Aln site ${siteObj.site} ${statusBadge} ${ambBadge}</h4>
               <div class="detail-meta">
                 ${siteObj.isGap
                   ? `Gap Prob.=${siteObj.gapPP.toFixed(4)} (binary JC2 model) · Conditional H: <span class="mono">${siteObj.entropy.toFixed(2)}</span> bits`
@@ -501,20 +501,21 @@
 
       const rows = getFilteredTableRows();
       const cols = [
-        { key: "site", label: "Site", num: true },
-        { key: "ungapped", label: "Pos", num: true },
+        { key: "site", label: "Aln site", num: true },
+        { key: "ungapped", label: "Seq pos", num: true },
         { key: "mlState", label: "ML", num: false },
         { key: "mlPP", label: "ML Prob.", num: true },
         { key: "secondState", label: "2nd", num: false },
         { key: "secondPP", label: "2nd Prob.", num: true },
         { key: "gapPP", label: "Gap Prob.", num: true },
-        { key: "entropy", label: "H (bits)", num: true },
+        { key: "entropy", label: "H (bits)", tip: "Shannon entropy in bits (0 = certain single state; higher = greater ambiguity)", num: true },
       ];
 
       const ths = cols
         .map((c) => {
           const arrow = state.sortCol === c.key ? (state.sortAsc ? " ▲" : " ▼") : "";
-          return `<th class="${c.num ? "num" : ""}" data-col="${c.key}">${c.label}${arrow}</th>`;
+          const tipAttr = c.tip ? ` title="${esc(c.tip)}"` : "";
+          return `<th class="${c.num ? "num" : ""}" data-col="${c.key}"${tipAttr}>${c.label}${arrow}</th>`;
         })
         .join("");
 

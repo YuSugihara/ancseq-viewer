@@ -87,8 +87,8 @@
       const heroCol = siteObj.isGap ? "#64748b" : GeneticCode.getResidueColor(siteObj.mlState, state.alphabet);
       const statusBadge = siteObj.isGap
         ? `<span class="tag-gap">Inferred Gap</span>`
-        : `<span class="badge-neutral">Ungapped #${siteObj.ungappedPos}</span>`;
-      const mapBtnLbl = state.mapSiteOnTree ? "Mapped on Tree ×" : `Map Site #${site} on Tree`;
+        : `<span class="badge-neutral">Seq pos #${siteObj.ungappedPos}</span>`;
+      const mapBtnLbl = state.mapSiteOnTree ? "Mapped on Tree ×" : `Map Aln site #${site} on Tree`;
 
       const renderBarRow = (item, threshVal, threshTitle) => {
         const pct = (item.prob * 100).toFixed(1);
@@ -130,7 +130,7 @@
           <div class="detail-hero">
             <span class="hero-state-tile" style="background:${heroCol}">${esc(siteObj.mlState)}</span>
             <div>
-              <span class="subpanel-title">Inline Residue Inspector · ${esc(state.selectedNodeId)} · Site ${site} ${statusBadge}</span>
+              <span class="subpanel-title">Inline Residue Inspector · ${esc(state.selectedNodeId)} · Aln site ${site} ${statusBadge}</span>
               <div class="detail-meta">
                 ${siteObj.isGap ? `Gap Prob.=${siteObj.gapPP.toFixed(4)} (binary JC2 model)` : `ML Prob.=${siteObj.mlPP.toFixed(4)}`}
                 ${!siteObj.isGap && siteObj.secondState ? ` · 2nd: <strong>${esc(siteObj.secondState)}</strong> (${siteObj.secondPP.toFixed(4)})` : ""}
@@ -238,6 +238,26 @@
       state.lastResult = altResult;
       if (!analysis || !altResult) return;
 
+      if (els.nodeBanner) {
+        const treeNode = state.dataset.tree.byId.get(state.selectedNodeId);
+        const nodeOpts = state.dataset.nodeNames
+          .map((id) => `<option value="${esc(id)}" ${id === state.selectedNodeId ? "selected" : ""}>${esc(id)}</option>`)
+          .join("");
+        const mlHdr = `>${altResult.nodeId}_ML alphabet=${altResult.alphabet} meanPP=${altResult.mlMeanPP.toFixed(4)} minGapProb=${state.minGapProb.toFixed(2)}`;
+        els.nodeBanner.innerHTML = `
+          <div class="seq-banner-left">
+            <span class="seq-banner-node-lbl">Order Sequence:</span>
+            <select id="seq-node-select" class="select-compact kpi-node-select" style="width:auto" aria-label="Select ancestral node">${nodeOpts}</select>
+            <span class="meta-badge">${treeNode ? `${treeNode.leafCount} tips` : ""} · ${altResult.ungappedLength} residues</span>
+            <span class="seq-banner-bridge">${analysis.summary.ambiguousCount} ambiguous (≥ ${state.minProb.toFixed(2)}) → <strong>${altResult.swaps.length}</strong> swapped in AltAll (≥ ${state.altAllThreshold.toFixed(2)})</span>
+          </div>
+          <div class="seq-fasta-preview" title="ML FASTA header preview">${esc(mlHdr)}</div>
+        `;
+        els.nodeBanner.querySelector("#seq-node-select")?.addEventListener("change", (e) => {
+          if (state.callbacks.onSelectNode) state.callbacks.onSelectNode(e.target.value);
+        });
+      }
+
       if (els.kpiHost) {
         els.kpiHost.innerHTML = `
           <div class="kpi-card">
@@ -265,8 +285,8 @@
           els.swapsHost.innerHTML = altResult.swaps
             .map(
               (sw) =>
-                `<button type="button" class="swap-chip ${sw.site === state.selectedSite ? "is-active-site" : ""}" data-site="${sw.site}" title="Inspect Site ${sw.site}">` +
-                `<span class="mono">${sw.ungappedPos ? `Pos ${sw.ungappedPos}` : `Site ${sw.site}`}</span>: ` +
+                `<button type="button" class="swap-chip ${sw.site === state.selectedSite ? "is-active-site" : ""}" data-site="${sw.site}" title="Inspect Aln site ${sw.site}">` +
+                `<span class="mono">${sw.ungappedPos ? `Seq pos ${sw.ungappedPos}` : `Aln site ${sw.site}`}</span>: ` +
                 `<strong>${esc(sw.mlState)}</strong> (${sw.mlPP.toFixed(2)}) → <strong>${esc(sw.altState)}</strong> (${sw.altPP.toFixed(2)})` +
                 `</button>`
             )

@@ -49,7 +49,8 @@
           <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
         </button>
         <button type="button" class="nav-link-btn" id="btn-toggle-about" aria-haspopup="dialog" aria-controls="about-modal">About</button>
-        <a class="nav-link" href="https://github.com/YuSugihara/ancseq" target="_blank" rel="noopener">GitHub ↗</a>
+        <a class="nav-link" href="https://github.com/YuSugihara/ancseq-viewer" target="_blank" rel="noopener">Viewer GitHub ↗</a>
+        <a class="nav-link" href="https://github.com/YuSugihara/ancseq" target="_blank" rel="noopener">ancseq ↗</a>
         <a class="nav-link" href="https://colab.research.google.com/github/YuSugihara/ancseq/blob/main/ancseq_colab.ipynb" target="_blank" rel="noopener">Colab ↗</a>
       </nav>
     </div>
@@ -69,20 +70,23 @@
 
         <h3 class="modal-subhead">Quick Glossary</h3>
         <dl class="glossary-list">
-          <dt>Posterior Probability (PP / Prob.)</dt>
-          <dd>Empirical Bayes probability (0.0–1.0) estimated by IQ-TREE for an ancestral state at a given alignment site and internal node. Higher values indicate greater reconstruction confidence; <strong>Node Mean Posterior Prob.</strong> is the average across all non-gap sites.</dd>
+          <dt>Posterior Probability (Prob.)</dt>
+          <dd>Empirical Bayes probability (0.0–1.0) estimated by IQ-TREE for an ancestral state at a given alignment column and internal node. <strong>Node Mean Posterior Prob.</strong> is the average across non-gap sites.</dd>
 
-          <dt>min-prob &amp; Ambiguous Sites</dt>
+          <dt>Ambiguity threshold (min-prob)</dt>
           <dd>Sites where the second-most-probable alternative state has posterior probability ≥ <code>min-prob</code> (default <code>0.05</code>) are flagged as ambiguous.</dd>
 
-          <dt>min-gap-prob</dt>
+          <dt>Gap threshold (min-gap-prob)</dt>
           <dd>Sites where the inferred gap probability from binary indel reconstruction exceeds <code>min-gap-prob</code> (default <code>0.50</code>) are reconstructed as gaps.</dd>
 
-          <dt>AltAll Sequence</dt>
+          <dt>Alternative sequence (AltAll)</dt>
           <dd>An experimental robustness control sequence replacing the ML state with the second-best candidate state whenever its posterior probability meets the AltAll threshold (typically <code>0.20</code>).</dd>
 
+          <dt>Aln site vs. Seq pos</dt>
+          <dd><strong>Aln site</strong> is the 1-based column index in the multiple sequence alignment (including gaps). <strong>Seq pos</strong> is the 1-based residue position in a specific sequence after removing its gaps.</dd>
+
           <dt>Site Mutation Mapping</dt>
-          <dd>Maps ancestral and extant states for a selected site across the entire phylogenetic tree and highlights branches where state transitions occurred.</dd>
+          <dd>Maps ancestral and extant states for a selected alignment site across the entire phylogenetic tree and highlights branches where state transitions occurred.</dd>
         </dl>
 
         <p class="about-citation">
@@ -158,7 +162,7 @@
         <div class="cap-strip">
           <div class="cap-item"><strong>Site Mutation Mapping</strong><span>Visualize when each amino acid, codon, or base change arose on the tree</span></div>
           <div class="cap-item"><strong>Tree + MSA Aligned</strong><span>Inspect phylogeny side-by-side with extant and ancestral sequences</span></div>
-          <div class="cap-item"><strong>Dynamic Thresholds</strong><span>Tune <code>min-prob</code>, <code>min-gap-prob</code> &amp; AltAll without re-running IQ-TREE</span></div>
+          <div class="cap-item"><strong>Dynamic Thresholds</strong><span>Tune ambiguity, gap &amp; AltAll cutoffs without re-running IQ-TREE</span></div>
           <div class="cap-item"><strong>Standalone HTML</strong><span>Bundle everything into one shareable offline file</span></div>
         </div>
       </div>
@@ -172,21 +176,31 @@
           <div class="run-title-row">
             <h2 id="run-title">ancseq_run</h2>
             <div class="run-badges" id="run-badges"></div>
+            <button type="button" class="btn btn-subtle btn-xs" id="btn-toggle-runinfo" aria-expanded="false" hidden>Run info ▸</button>
           </div>
           <div class="run-cmd-details mono" id="run-cmd-details" hidden></div>
         </div>
 
         <div class="threshold-controls">
-          <div class="ctrl-group">
+          <div class="ctrl-group" id="alphabet-ctrl-group">
             <span class="ctrl-lbl">Alphabet</span>
             <div class="segmented" id="alphabet-segmented" role="group" aria-label="View alphabet"></div>
+            <span class="meta-badge is-primary" id="alphabet-static-badge" hidden>Amino Acid</span>
           </div>
           <div class="ctrl-group ctrl-slider">
-            <label for="slider-min-prob" class="ctrl-lbl">min-prob <strong class="mono" id="val-min-prob">0.05</strong></label>
+            <label for="slider-min-prob" class="ctrl-lbl">
+              Ambiguity <span class="muted">(min-prob)</span>
+              <span class="help-tip" tabindex="0" data-tip="Flag a site as ambiguous when its 2nd-best state posterior probability ≥ this threshold.">?</span>
+              <strong class="mono" id="val-min-prob">0.05</strong>
+            </label>
             <input type="range" id="slider-min-prob" min="0.01" max="0.50" step="0.01" value="0.05">
           </div>
           <div class="ctrl-group ctrl-slider">
-            <label for="slider-min-gap" class="ctrl-lbl">min-gap-prob <strong class="mono" id="val-min-gap">0.50</strong></label>
+            <label for="slider-min-gap" class="ctrl-lbl">
+              Gap cutoff <span class="muted">(min-gap-prob)</span>
+              <span class="help-tip" tabindex="0" data-tip="Call an ancestral site as a gap when binary INDEL posterior probability > this threshold.">?</span>
+              <strong class="mono" id="val-min-gap">0.50</strong>
+            </label>
             <input type="range" id="slider-min-gap" min="0.10" max="0.95" step="0.05" value="0.50">
           </div>
           <button type="button" class="btn btn-subtle btn-xs" id="btn-reset-thresholds">Reset</button>
@@ -200,7 +214,6 @@
           <div class="card-header">
             <div class="pane-title-group">
               <h3>Phylogenetic Tree</h3>
-              <span class="pane-note">Click any node to inspect · Shift+Click or Branch Compare tab to compare</span>
             </div>
             <div class="pane-controls">
               <div class="zoom-group">
@@ -208,8 +221,30 @@
                 <button type="button" class="btn btn-subtle btn-xs" id="tree-zoom-in" title="Zoom in">+</button>
                 <button type="button" class="btn btn-subtle btn-xs" id="tree-zoom-reset" title="Reset zoom">Fit</button>
               </div>
-              <button type="button" class="btn btn-subtle btn-xs" id="tree-export-svg">SVG</button>
-              <button type="button" class="btn btn-subtle btn-xs" id="tree-export-png">PNG</button>
+              <details class="export-menu">
+                <summary class="btn btn-subtle btn-xs">Export ▾</summary>
+                <div class="export-menu-list">
+                  <button type="button" id="tree-export-svg">Download SVG</button>
+                  <button type="button" id="tree-export-png">Download PNG (2×)</button>
+                </div>
+              </details>
+            </div>
+          </div>
+
+          <!-- Explicit Mode & Active State Bar -->
+          <div class="tree-mode-bar">
+            <div class="segmented" id="tree-interaction-mode" role="group" aria-label="Tree interaction mode">
+              <button type="button" class="seg-btn is-active" data-treemode="inspect">Inspect node</button>
+              <button type="button" class="seg-btn" data-treemode="compare">Compare branch</button>
+              <button type="button" class="seg-btn" data-treemode="map">Map site</button>
+            </div>
+            <div class="tree-state-chip" id="tree-state-chip">
+              <span class="state-chip-text" id="tree-state-text">Node1</span>
+              <span class="state-chip-actions" id="tree-state-actions" hidden>
+                <button type="button" class="chip-act-btn" id="btn-sitemap-prev" title="Previous alignment site">←</button>
+                <button type="button" class="chip-act-btn" id="btn-sitemap-next" title="Next alignment site">→</button>
+                <button type="button" class="chip-act-btn is-close" id="btn-sitemap-off" title="Turn off site mapping">×</button>
+              </span>
             </div>
           </div>
 
@@ -227,25 +262,22 @@
           </div>
 
           <div class="tree-toggles">
-            <label class="pill-toggle"><input type="checkbox" id="chk-tree-pp" checked><span>Color by Posterior Prob.</span></label>
-            <label class="pill-toggle"><input type="checkbox" id="chk-tree-boot" checked><span>Bootstrap</span></label>
-            <label class="pill-toggle"><input type="checkbox" id="chk-tree-labels" checked><span>Node IDs</span></label>
-            <label class="pill-toggle"><input type="checkbox" id="chk-tree-sitemap"><span>Map Selected Site</span></label>
-          </div>
-
-          <!-- Active Site Mapping Banner -->
-          <div class="tree-sitemap-banner" id="tree-sitemap-banner" hidden>
-            <span class="sitemap-info" id="tree-sitemap-info">Mapping Site #1</span>
-            <div class="sitemap-actions">
-              <button type="button" class="btn btn-subtle btn-xs" id="btn-sitemap-prev" title="Previous site">←</button>
-              <button type="button" class="btn btn-subtle btn-xs" id="btn-sitemap-next" title="Next site">→</button>
-              <button type="button" class="btn btn-coral-outline btn-xs" id="btn-sitemap-off">Turn Off ×</button>
-            </div>
+            <label class="pill-toggle" id="chk-tree-pp-wrap"><input type="checkbox" id="chk-tree-pp" checked><span>Color by Posterior Prob.</span></label>
+            <select id="tree-boot-mode" class="select-compact select-pill" aria-label="Bootstrap display">
+              <option value="all" selected>Boot: All</option>
+              <option value="lt95">Boot: &lt; 95</option>
+              <option value="off">Boot: Off</option>
+            </select>
+            <select id="tree-label-mode" class="select-compact select-pill" aria-label="Node ID display">
+              <option value="smart" selected>Labels: Smart</option>
+              <option value="all">Labels: All</option>
+              <option value="off">Labels: Off</option>
+            </select>
           </div>
 
           <!-- Non-obstructing Docked Hover Readout Bar -->
           <div class="tree-hover-bar" id="tree-hover-bar">
-            Hover a node or branch for details · Click node to inspect · Shift+Click to compare
+            Hover a node or branch for details · Click any node to inspect
           </div>
 
           <div class="tree-stage">
@@ -277,6 +309,9 @@
 
           <!-- Tab 1: Site Probabilities -->
           <div class="view-pane is-active" id="pane-sites" role="tabpanel">
+            <div class="tab-explain">
+              Inspect site-by-site empirical Bayes posterior probabilities for the selected ancestral node. Click any bar or table row to examine candidate state probabilities.
+            </div>
             <div class="kpi-strip" id="site-kpi-strip"></div>
 
             <div class="subpanel">
@@ -284,16 +319,21 @@
                 <span class="subpanel-title">Site-wise Posterior Probability Profile</span>
                 <div class="pane-controls">
                   <div class="segmented" id="site-xaxis-seg">
-                    <button type="button" class="seg-btn is-active" data-xaxis="alignment">Alignment sites</button>
-                    <button type="button" class="seg-btn" data-xaxis="ungapped">Ungapped only</button>
+                    <button type="button" class="seg-btn is-active" data-xaxis="alignment">Aln site</button>
+                    <button type="button" class="seg-btn" data-xaxis="ungapped">Seq pos</button>
                   </div>
                   <div class="zoom-group">
                     <button type="button" class="btn btn-subtle btn-xs" id="site-zoom-out">−</button>
                     <button type="button" class="btn btn-subtle btn-xs" id="site-zoom-in">+</button>
                     <button type="button" class="btn btn-subtle btn-xs" id="site-zoom-reset">Fit</button>
                   </div>
-                  <button type="button" class="btn btn-subtle btn-xs" id="site-export-svg">SVG</button>
-                  <button type="button" class="btn btn-subtle btn-xs" id="site-export-png">PNG</button>
+                  <details class="export-menu">
+                    <summary class="btn btn-subtle btn-xs">Export ▾</summary>
+                    <div class="export-menu-list">
+                      <button type="button" id="site-export-svg">Download SVG</button>
+                      <button type="button" id="site-export-png">Download PNG (2×)</button>
+                    </div>
+                  </details>
                 </div>
               </div>
               <div class="plot-stage">
@@ -301,10 +341,11 @@
                 <div class="hover-tooltip" id="site-plot-tooltip" hidden></div>
               </div>
               <div class="plot-legend">
-                <span class="leg-item"><i class="sw" style="background:#0f766e"></i>≥0.90</span>
-                <span class="leg-item"><i class="sw" style="background:#0d9488"></i>0.80–0.90</span>
+                <span class="leg-item"><i class="sw" style="background:#0f766e"></i>≥ 0.90</span>
+                <span class="leg-item"><i class="sw" style="background:#0284c7"></i>0.80–0.90</span>
                 <span class="leg-item"><i class="sw" style="background:#d97706"></i>0.50–0.80</span>
-                <span class="leg-item"><i class="sw" style="background:#e11d48"></i>&lt;0.50 / Ambiguous marker</span>
+                <span class="leg-item"><i class="sw" style="background:#dc2626"></i>&lt; 0.50</span>
+                <span class="leg-item"><i class="sw-dot" style="background:#4f46e5"></i>Ambiguous marker</span>
                 <span class="leg-item"><i class="sw" style="background:#94a3b8"></i>Inferred gap</span>
               </div>
             </div>
@@ -331,6 +372,9 @@
 
           <!-- Tab 2: Branch Compare -->
           <div class="view-pane" id="pane-compare" role="tabpanel" hidden>
+            <div class="tab-explain">
+              Compare reconstructed states between any ancestor and descendant (node or extant tip) to list substitutions and INDELs. Click any row to inspect both nodes side-by-side below.
+            </div>
             <div class="compare-toolbar">
               <div class="cmp-select-group">
                 <label class="cmp-lbl">From <select id="cmp-anc-select" class="select-compact"></select></label>
@@ -366,13 +410,13 @@
 
           <!-- Tab 3: Ancestral Sequences (ML & Alternative / AltAll) -->
           <div class="view-pane" id="pane-sequences" role="tabpanel" hidden>
-            <div class="seq-explain">
-              Inspect the maximum-likelihood (<strong>ML</strong>) ancestral sequence alongside its <strong>Alternative (AltAll)</strong> robustness control, which swaps ambiguous sites (2nd-best state ≥ threshold) to their second-most-likely state.
-            </div>
+            <div class="seq-node-banner" id="seq-node-banner"></div>
             <div class="seq-toolbar">
               <div class="pane-controls">
-                <label class="ctrl-lbl" for="seq-alt-slider" title="Replace ML state with 2nd-best state when 2nd-state probability ≥ this threshold">
-                  Alternative state threshold (AltAll) <strong class="mono" id="seq-alt-val">0.20</strong>
+                <label class="ctrl-lbl" for="seq-alt-slider">
+                  Alternative state threshold (AltAll)
+                  <span class="help-tip" tabindex="0" data-tip="Replace the ML state with the 2nd-best candidate state when 2nd-state probability ≥ this cutoff to test functional robustness.">?</span>
+                  <strong class="mono" id="seq-alt-val">0.20</strong>
                 </label>
                 <input type="range" id="seq-alt-slider" min="0.05" max="0.50" step="0.01" value="0.20">
                 <label class="pill-toggle"><input type="checkbox" id="seq-include-gaps"><span>Include gaps</span></label>
@@ -380,8 +424,13 @@
               <div class="pane-controls">
                 <button type="button" class="btn btn-subtle btn-xs" id="seq-copy-ml">Copy ML FASTA</button>
                 <button type="button" class="btn btn-subtle btn-xs" id="seq-copy-alt">Copy AltAll FASTA</button>
-                <button type="button" class="btn btn-subtle btn-xs" id="seq-dl-pair">Download ML + AltAll</button>
-                <button type="button" class="btn btn-accent-outline btn-xs" id="seq-dl-all">All Nodes FASTA</button>
+                <details class="export-menu">
+                  <summary class="btn btn-accent-outline btn-xs">Download ▾</summary>
+                  <div class="export-menu-list">
+                    <button type="button" id="seq-dl-pair">ML + AltAll FASTA</button>
+                    <button type="button" id="seq-dl-all">All Ancestral Nodes FASTA</button>
+                  </div>
+                </details>
               </div>
             </div>
 
@@ -397,7 +446,7 @@
             <div class="subpanel">
               <div class="subpanel-bar">
                 <span class="subpanel-title">ML vs. AltAll Sequence Alignment</span>
-                <span class="muted small-note">Click any residue to inspect site probabilities below · Dotted underline = ML Prob. &lt; 0.80</span>
+                <span class="muted small-note">Click any residue to inspect probabilities below · Dotted underline = ML Prob. &lt; 0.80</span>
               </div>
               <div class="seq-formatted-host" id="seq-formatted-host"></div>
             </div>
@@ -430,7 +479,7 @@
               </div>
               <div class="pane-controls">
                 <label class="pill-toggle"><input type="checkbox" id="msa-chk-mapsite"><span>Map Selected Site</span></label>
-                <input type="number" id="msa-goto-site" class="input-compact input-num-sm" min="1" placeholder="Site #">
+                <input type="number" id="msa-goto-site" class="input-compact input-num-sm" min="1" placeholder="Aln site">
                 <button type="button" class="btn btn-subtle btn-xs" id="msa-goto-btn">Go</button>
               </div>
             </div>
@@ -438,22 +487,14 @@
             <div class="msa-notice" id="msa-extant-notice" hidden>
               Extant alignment FASTA (<code>00_tree/*.fasta</code>) was not included in the uploaded files — showing ancestral sequences list view.
             </div>
-            <div class="msa-readout mono" id="msa-readout">Hover alignment cell for site and posterior probability · Click column to select site</div>
+            <div class="msa-readout mono" id="msa-readout">Hover alignment cell for Aln site and posterior probability · Click column to select site</div>
 
             <!-- Synchronized Full-Width Tree + MSA Shell -->
             <div class="msa-aligned-shell" id="msa-aligned-shell">
               <div class="msa-aligned-head">
                 <div class="msa-aligned-left-head">
                   <div class="msa-tree-mini-controls">
-                    <div class="segmented" id="msa-tree-mode-seg">
-                      <button type="button" class="seg-btn is-active" data-mode="phylogram">Phylogram</button>
-                      <button type="button" class="seg-btn" data-mode="cladogram">Cladogram</button>
-                    </div>
-                    <select id="msa-tree-ladderize" class="select-compact" aria-label="Ladderize aligned tree">
-                      <option value="up" selected>Up</option>
-                      <option value="down">Down</option>
-                      <option value="none">Orig</option>
-                    </select>
+                    <span class="muted small-note">Tree synced with left panel</span>
                   </div>
                   <div class="msa-ref-label mono" id="msa-aligned-ref-label">Selected reference</div>
                 </div>
