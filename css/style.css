@@ -1122,8 +1122,8 @@ input[type="range"] { width: 92px; accent-color: var(--accent); cursor: pointer;
 /* Site Bottom Grid */
 .site-bottom-grid {
   display: grid;
-  grid-template-columns: minmax(265px, 36%) minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: minmax(250px, 34%) minmax(0, 1fr);
+  gap: 10px;
   align-items: start;
 }
 @media (max-width: 960px) {
@@ -1212,7 +1212,7 @@ input[type="range"] { width: 92px; accent-color: var(--accent); cursor: pointer;
 .dist-prob { text-align: right; font-size: 11px; }
 
 /* Badges & Tags */
-.badge-neutral, .tag-ambig, .tag-gap, .badge-warn,
+.badge-neutral, .badge-ref, .tag-ambig, .tag-gap, .badge-warn,
 .tag-sub, .tag-ins, .tag-del, .tag-nonsyn, .tag-syn {
   display: inline-block;
   padding: 1px 7px;
@@ -1221,6 +1221,7 @@ input[type="range"] { width: 92px; accent-color: var(--accent); cursor: pointer;
   font-weight: 600;
 }
 .badge-neutral { background: var(--surface-hover); color: var(--ink-muted); }
+.badge-ref { background: var(--indigo-soft); color: var(--indigo); }
 .tag-ambig { background: var(--coral-soft); color: var(--coral); }
 .tag-gap { background: var(--surface-hover); color: var(--ink-muted); }
 .badge-warn { background: var(--amber-soft); color: var(--amber); }
@@ -1292,7 +1293,7 @@ input[type="range"] { width: 92px; accent-color: var(--accent); cursor: pointer;
   z-index: 2;
   background: var(--surface-sub);
   border-bottom: 1.5px solid var(--border-strong);
-  padding: 5px 5px;
+  padding: 5px 4px;
   text-align: left;
   font-weight: 700;
   white-space: nowrap;
@@ -1305,7 +1306,7 @@ input[type="range"] { width: 92px; accent-color: var(--accent); cursor: pointer;
 .data-table tbody tr { border-bottom: 1px solid var(--border); cursor: pointer; }
 .data-table tbody tr:hover { background: var(--surface-hover); }
 .data-table tbody tr.is-selected { background: var(--accent-soft); color: var(--accent); }
-.data-table tbody td { padding: 5px 5px; white-space: nowrap; }
+.data-table tbody td { padding: 4px 4px; white-space: nowrap; }
 .data-table tbody tr.tbl-empty td { text-align: center; color: var(--ink-muted); padding: 18px; cursor: default; }
 .tbl-trunc-note { padding: 6px 8px; font-size: 11px; color: var(--ink-muted); background: var(--surface-sub); }
 
@@ -1545,6 +1546,47 @@ input[type="range"] { width: 92px; accent-color: var(--accent); cursor: pointer;
 .msa-scroll-wrap canvas { display: block; cursor: crosshair; }
 
 .empty-note { padding: 20px; text-align: center; color: var(--ink-muted); }
+
+/* 3D Structure Tab */
+.str-empty-card { padding: 12px 0; }
+.str-dropzone {
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-sub);
+  padding: 30px 20px;
+  text-align: center;
+  color: var(--accent);
+}
+.str-dropzone.is-dragover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.str-dropzone h3 { margin: 8px 0 6px; font-size: 15px; color: var(--ink); }
+.str-dropzone p { margin: 0 auto 14px; max-width: 540px; }
+.str-toolbar, .str-subtoolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.str-canvas-box {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--surface-sub);
+}
+.str-mol3d-canvas {
+  position: relative;
+  width: 100%;
+  height: 410px;
+}
+#str-legend {
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
 
 /* Toast */
 .toast {

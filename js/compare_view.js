@@ -20,6 +20,8 @@
       descId: null,
       selectedNodeId: null,
       selectedSite: null,
+      refSeqId: "",
+      refMap: null,
       mapSiteOnTree: false,
       minProb: 0.05,
       minGapProb: 0.50,
@@ -60,12 +62,14 @@
       els.descSelect.innerHTML = buildOptions(state.descId);
     }
 
-    function update({ dataset, ancId, descId, selectedNodeId, selectedSite, mapSiteOnTree, minProb, minGapProb, alphabet }) {
+    function update({ dataset, ancId, descId, selectedNodeId, selectedSite, refSeqId, refMap, mapSiteOnTree, minProb, minGapProb, alphabet }) {
       state.dataset = dataset;
       state.ancId = ancId;
       state.descId = descId;
       state.selectedNodeId = selectedNodeId;
       if (selectedSite !== undefined) state.selectedSite = selectedSite;
+      state.refSeqId = refSeqId || "";
+      state.refMap = refMap || null;
       if (mapSiteOnTree !== undefined) state.mapSiteOnTree = !!mapSiteOnTree;
       state.minProb = minProb;
       state.minGapProb = minGapProb;
@@ -292,11 +296,13 @@
         state.selectedSite = rows[0].site;
       }
 
+      const hasRef = !!state.refMap;
       const isCodon = state.alphabet === "CODON";
       const cols = [
         { key: "site", label: "Aln site", num: true },
         { key: "ancPos", label: `${state.ancId} Seq pos`, num: true },
         { key: "descPos", label: `${state.descId} Seq pos`, num: true },
+        ...(hasRef ? [{ key: "refPos", label: "Ref pos", tip: `1-based position in ${state.refSeqId}`, num: true }] : []),
         { key: "change", label: "Change", num: false },
         ...(isCodon ? [{ key: "aaChange", label: "AA Change", num: false }] : []),
         { key: "type", label: "Type", num: false },
@@ -319,6 +325,10 @@
           : rows
               .map((m) => {
                 const sel = m.site === state.selectedSite ? "is-selected" : "";
+                const refEntry = hasRef ? state.refMap[m.site - 1] : null;
+                const refCell = hasRef
+                  ? `<td class="num">${refEntry && refEntry.refPos ? `${refEntry.refPos} (${esc(refEntry.refState)})` : "—"}</td>`
+                  : "";
                 const badgeClass =
                   m.type === "insertion"
                     ? "tag-ins"
@@ -338,6 +348,7 @@
                     <td class="num">${m.site}</td>
                     <td class="num">${m.ancPos ?? "—"}</td>
                     <td class="num">${m.descPos ?? "—"}</td>
+                    ${refCell}
                     <td class="mono"><strong>${esc(m.ancState)}</strong> → <strong>${esc(m.descState)}</strong></td>
                     ${aaCell}
                     <td><span class="${badgeClass}">${esc(typeLbl)}</span></td>
@@ -378,28 +389,32 @@
       const cmp = state.lastComparison;
       const rows = getFilteredMutations(cmp);
       const isCodon = state.alphabet === "CODON";
+      const hasRef = !!state.refMap;
       const header = [
         "Ancestor",
         "Descendant",
-        "Alignment_Site",
-        "Anc_Ungapped_Pos",
-        "Desc_Ungapped_Pos",
+        "Aln_Site",
+        "Anc_Seq_Pos",
+        "Desc_Seq_Pos",
+        ...(hasRef ? [`Ref_Pos_${state.refSeqId}`] : []),
         "Anc_State",
         "Desc_State",
         ...(isCodon ? ["Anc_AA", "Desc_AA", "Synonymous_Status"] : []),
         "Type",
-        "Anc_PP",
-        "Desc_PP",
-        "Min_PP",
+        "Anc_Prob",
+        "Desc_Prob",
+        "Lower_of_Anc_Desc",
       ].join("\t");
 
-      const lines = rows.map((m) =>
-        [
+      const lines = rows.map((m) => {
+        const refPos = hasRef ? (state.refMap[m.site - 1]?.refPos ?? "") : null;
+        return [
           cmp.ancId,
           cmp.descId,
           m.site,
           m.ancPos ?? "",
           m.descPos ?? "",
+          ...(hasRef ? [refPos] : []),
           m.ancState,
           m.descState,
           ...(isCodon ? [m.ancAA || "", m.descAA || "", m.synStatus || ""] : []),
@@ -407,8 +422,8 @@
           m.ancPP.toFixed(5),
           m.descPP.toFixed(5),
           m.minPP.toFixed(5),
-        ].join("\t")
-      );
+        ].join("\t");
+      });
       return [header].concat(lines).join("\n") + "\n";
     }
 

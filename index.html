@@ -187,6 +187,13 @@
             <div class="segmented" id="alphabet-segmented" role="group" aria-label="View alphabet"></div>
             <span class="meta-badge is-primary" id="alphabet-static-badge" hidden>Amino Acid</span>
           </div>
+          <div class="ctrl-group" id="ref-seq-ctrl-group" hidden>
+            <label for="ref-seq-select" class="ctrl-lbl">
+              Ref numbering
+              <span class="help-tip" tabindex="0" data-tip="Display 1-based residue positions of a chosen extant sequence alongside alignment site indices.">?</span>
+            </label>
+            <select id="ref-seq-select" class="select-compact" aria-label="Reference sequence numbering"></select>
+          </div>
           <div class="ctrl-group ctrl-slider">
             <label for="slider-min-prob" class="ctrl-lbl">
               Ambiguity <span class="muted">(min-prob)</span>
@@ -304,6 +311,10 @@
             <button type="button" role="tab" class="tab-btn" data-tab="msa" aria-selected="false">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></svg>
               MSA Viewer
+            </button>
+            <button type="button" role="tab" class="tab-btn" data-tab="structure" aria-selected="false">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+              3D Structure
             </button>
           </div>
 
@@ -519,6 +530,70 @@
               </div>
             </div>
           </div>
+
+          <!-- Tab 5: 3D Structure Mapping -->
+          <div class="view-pane" id="pane-structure" role="tabpanel" hidden>
+            <div class="tab-explain">
+              Map ancestral posterior probabilities, branch mutations, or AltAll swaps onto an experimental or AlphaFold 3D structure (<code>.pdb</code> / <code>.cif</code>). Click any residue in 3D to sync with the alignment and tree.
+            </div>
+            <div class="msa-notice" id="str-offline-notice" hidden>
+              3Dmol.js WebGL library is not bundled inside standalone offline HTML exports; open the hosted <code>ancseq-viewer</code> page to use interactive 3D structure mapping.
+            </div>
+
+            <div class="str-empty-card" id="str-empty-card">
+              <div class="str-dropzone" id="str-dropzone">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+                <h3>Drop a <code>.pdb</code> or <code>.cif</code> structure file here</h3>
+                <p class="muted small-note">Automatically aligns the 3D chain (including mature/truncated domains) to your dataset and projects ASR confidence, mutations, and AltAll sites.</p>
+                <div class="loader-actions">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-str-pick">Select .pdb / .cif File</button>
+                  <button type="button" class="btn btn-accent-outline btn-sm" id="btn-str-demo">Load AVR-Mgk1 AlphaFold2 Demo Structure</button>
+                </div>
+                <input type="file" id="input-str-file" accept=".pdb,.cif,.mmcif,.ent,.gz" hidden>
+              </div>
+            </div>
+
+            <div class="str-stage-wrap" id="str-stage-wrap" hidden>
+              <div class="str-toolbar">
+                <div class="pane-controls">
+                  <div class="segmented" id="str-color-seg" role="group" aria-label="3D color mode">
+                    <button type="button" class="seg-btn is-active" data-strcolor="pp">Posterior Prob.</button>
+                    <button type="button" class="seg-btn" data-strcolor="mutations">Branch Mutations</button>
+                    <button type="button" class="seg-btn" data-strcolor="altall">AltAll Swaps</button>
+                    <button type="button" class="seg-btn" data-strcolor="plddt">pLDDT</button>
+                  </div>
+                  <div class="segmented" id="str-style-seg" role="group" aria-label="3D style">
+                    <button type="button" class="seg-btn is-active" data-strstyle="cartoon">Cartoon</button>
+                    <button type="button" class="seg-btn" data-strstyle="surface">Surface</button>
+                  </div>
+                </div>
+                <div class="pane-controls">
+                  <select id="str-chain-select" class="select-compact" aria-label="Structure chain"></select>
+                  <select id="str-anchor-select" class="select-compact" aria-label="Alignment anchor sequence"></select>
+                  <button type="button" class="btn btn-subtle btn-xs" id="btn-str-change">Load Another PDB</button>
+                </div>
+              </div>
+
+              <div class="str-subtoolbar">
+                <div class="pane-controls">
+                  <label class="pill-toggle"><input type="checkbox" id="chk-str-highlight" checked><span>Highlight selected site</span></label>
+                  <label class="pill-toggle"><input type="checkbox" id="chk-str-labels" checked><span>Labels</span></label>
+                  <label class="pill-toggle"><input type="checkbox" id="chk-str-spin"><span>Spin</span></label>
+                </div>
+                <div class="pane-controls">
+                  <span class="meta-badge" id="str-summary-badge"></span>
+                  <button type="button" class="btn btn-subtle btn-xs" id="btn-str-reset">Reset View</button>
+                  <button type="button" class="btn btn-subtle btn-xs" id="btn-str-png">Snapshot PNG</button>
+                </div>
+              </div>
+
+              <div class="msa-readout mono" id="str-readout">Hover or click any residue in 3D to sync with sequence &amp; tree</div>
+              <div class="str-canvas-box">
+                <div id="str-mol3d-canvas" class="str-mol3d-canvas"></div>
+              </div>
+              <div class="plot-legend" id="str-legend"></div>
+            </div>
+          </div>
         </section>
       </div>
     </section>
@@ -526,6 +601,7 @@
 
   <div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
 
+  <script src="vendor/3Dmol-min.js"></script>
   <script data-ancseq-bundle="1" src="vendor/fflate.min.js"></script>
   <script data-ancseq-bundle="1" src="js/genetic_code.js"></script>
   <script data-ancseq-bundle="1" src="js/newick.js"></script>
@@ -536,6 +612,7 @@
   <script data-ancseq-bundle="1" src="js/compare_view.js"></script>
   <script data-ancseq-bundle="1" src="js/sequence_view.js"></script>
   <script data-ancseq-bundle="1" src="js/msa_view.js"></script>
+  <script data-ancseq-bundle="1" src="js/structure_view.js"></script>
   <script data-ancseq-bundle="1" src="js/exporter.js"></script>
   <script data-ancseq-bundle="1" src="js/app.js"></script>
 </body>

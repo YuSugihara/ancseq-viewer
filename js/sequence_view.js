@@ -26,6 +26,8 @@
       dataset: null,
       selectedNodeId: null,
       selectedSite: 1,
+      refSeqId: "",
+      refMap: null,
       mapSiteOnTree: false,
       minProb: 0.05,
       minGapProb: 0.50,
@@ -41,10 +43,12 @@
       state.callbacks = cbs || {};
     }
 
-    function update({ dataset, selectedNodeId, selectedSite, mapSiteOnTree, minProb, minGapProb, altAllThreshold, includeGaps, alphabet }) {
+    function update({ dataset, selectedNodeId, selectedSite, refSeqId, refMap, mapSiteOnTree, minProb, minGapProb, altAllThreshold, includeGaps, alphabet }) {
       state.dataset = dataset;
       state.selectedNodeId = selectedNodeId;
       if (selectedSite !== undefined) state.selectedSite = selectedSite;
+      state.refSeqId = refSeqId || "";
+      state.refMap = refMap || null;
       if (mapSiteOnTree !== undefined) state.mapSiteOnTree = !!mapSiteOnTree;
       state.minProb = minProb;
       state.minGapProb = minGapProb;
@@ -88,6 +92,10 @@
       const statusBadge = siteObj.isGap
         ? `<span class="tag-gap">Inferred Gap</span>`
         : `<span class="badge-neutral">Seq pos #${siteObj.ungappedPos}</span>`;
+      const refEntry = state.refMap ? state.refMap[site - 1] : null;
+      const refBadge = refEntry
+        ? ` <span class="badge-ref">Ref ${refEntry.refPos ? `#${refEntry.refPos}` : "gap"} (${esc(refEntry.refState)})</span>`
+        : "";
       const mapBtnLbl = state.mapSiteOnTree ? "Mapped on Tree ×" : `Map Aln site #${site} on Tree`;
 
       const renderBarRow = (item, threshVal, threshTitle) => {
@@ -130,7 +138,7 @@
           <div class="detail-hero">
             <span class="hero-state-tile" style="background:${heroCol}">${esc(siteObj.mlState)}</span>
             <div>
-              <span class="subpanel-title">Inline Residue Inspector · ${esc(state.selectedNodeId)} · Aln site ${site} ${statusBadge}</span>
+              <span class="subpanel-title">Inline Residue Inspector · ${esc(state.selectedNodeId)} · Aln site ${site} ${statusBadge}${refBadge}</span>
               <div class="detail-meta">
                 ${siteObj.isGap ? `Gap Prob.=${siteObj.gapPP.toFixed(4)} (binary JC2 model)` : `ML Prob.=${siteObj.mlPP.toFixed(4)}`}
                 ${!siteObj.isGap && siteObj.secondState ? ` · 2nd: <strong>${esc(siteObj.secondState)}</strong> (${siteObj.secondPP.toFixed(4)})` : ""}
@@ -283,13 +291,16 @@
           els.swapsHost.innerHTML = `<div class="muted small-note">No ambiguous positions have a 2nd-best state ≥ ${state.altAllThreshold.toFixed(2)}. Lower the threshold to include more alternative states.</div>`;
         } else {
           els.swapsHost.innerHTML = altResult.swaps
-            .map(
-              (sw) =>
+            .map((sw) => {
+              const refEntry = state.refMap ? state.refMap[sw.site - 1] : null;
+              const refTxt = refEntry && refEntry.refPos ? ` · Ref #${refEntry.refPos}` : "";
+              return (
                 `<button type="button" class="swap-chip ${sw.site === state.selectedSite ? "is-active-site" : ""}" data-site="${sw.site}" title="Inspect Aln site ${sw.site}">` +
-                `<span class="mono">${sw.ungappedPos ? `Seq pos ${sw.ungappedPos}` : `Aln site ${sw.site}`}</span>: ` +
+                `<span class="mono">${sw.ungappedPos ? `Seq pos ${sw.ungappedPos}` : `Aln site ${sw.site}`}${refTxt}</span>: ` +
                 `<strong>${esc(sw.mlState)}</strong> (${sw.mlPP.toFixed(2)}) → <strong>${esc(sw.altState)}</strong> (${sw.altPP.toFixed(2)})` +
                 `</button>`
-            )
+              );
+            })
             .join("");
           els.swapsHost.querySelectorAll(".swap-chip").forEach((btn) => {
             btn.addEventListener("click", () => {

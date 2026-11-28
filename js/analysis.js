@@ -619,6 +619,37 @@
     };
   }
 
+  function buildRefNumbering(dataset, refSeqId, alphabet) {
+    if (!dataset || !refSeqId) return null;
+    const alpha = alphabet || getDefaultAlphabet(dataset);
+    const cacheKey = `ref:${refSeqId}:${alpha}`;
+    if (dataset.cache.has(cacheKey)) {
+      return dataset.cache.get(cacheKey);
+    }
+
+    let states = null;
+    if (dataset.extantSeqs.has(refSeqId)) {
+      states = getExtantAlignedStates(dataset, refSeqId, alpha);
+    } else if (dataset.probs[refSeqId]) {
+      const a = analyzeNode(dataset, refSeqId, { alphabet: alpha });
+      if (a) states = a.sites.map((s) => s.mlState);
+    }
+    if (!states) return null;
+
+    let pos = 0;
+    const map = states.map((st) => {
+      const isGap = !st || st === "-" || st === "---";
+      if (!isGap) pos++;
+      return {
+        refPos: isGap ? null : pos,
+        refState: st || "-",
+        isGap,
+      };
+    });
+    dataset.cache.set(cacheKey, map);
+    return map;
+  }
+
   const api = {
     AA_TRANSLATION_STATES,
     getAvailableAlphabets,
@@ -632,6 +663,7 @@
     getSequenceSitesForEntity,
     compareNodes,
     mapSiteAcrossTree,
+    buildRefNumbering,
   };
 
   root.AncseqViewer = root.AncseqViewer || {};

@@ -54,6 +54,8 @@
       analysis: null,
       selectedNodeId: null,
       selectedSite: 1,
+      refSeqId: "",
+      refMap: null,
       minProb: 0.05,
       minGapProb: 0.50,
       alphabet: "AA",
@@ -72,11 +74,13 @@
       state.callbacks = cbs || {};
     }
 
-    function update({ dataset, analysis, selectedNodeId, selectedSite, minProb, minGapProb, alphabet, mapSiteOnTree }) {
+    function update({ dataset, analysis, selectedNodeId, selectedSite, refSeqId, refMap, minProb, minGapProb, alphabet, mapSiteOnTree }) {
       state.dataset = dataset;
       state.analysis = analysis;
       state.selectedNodeId = selectedNodeId;
       state.selectedSite = selectedSite || 1;
+      state.refSeqId = refSeqId || "";
+      state.refMap = refMap || null;
       state.minProb = minProb;
       state.minGapProb = minGapProb;
       state.alphabet = alphabet;
@@ -200,15 +204,6 @@
         const x = padL + idx * barW;
         const w = Math.max(1, barW - (barW > 4 ? 1.0 : 0));
         if (s.isGap) {
-          gapOverlayG.appendChild(
-            el("rect", {
-              x: x.toFixed(2),
-              y: padT,
-              width: w.toFixed(2),
-              height: plotH,
-              fill: pal.gapFill,
-            })
-          );
           const gH = Math.max(1, s.gapPP * plotH);
           const gY = padT + plotH - gH;
           gapOverlayG.appendChild(
@@ -316,11 +311,13 @@
         const s = siteFromMouse(evt);
         if (!s || !els.plotTooltip) return;
         const uTxt = s.ungappedPos ? `Seq pos #${s.ungappedPos}` : "Inferred gap";
+        const refEntry = state.refMap ? state.refMap[s.site - 1] : null;
+        const refTxt = refEntry ? `<br>Ref (${esc(state.refSeqId)}): <code>${esc(refEntry.refState)}</code> ${refEntry.refPos ? `#${refEntry.refPos}` : "(gap)"}` : "";
         const altTxt = !s.isGap && s.secondState ? `<br>2nd: <code>${s.secondState}</code> (${s.secondPP.toFixed(3)})` : "";
         const gapTxt = `<br>Gap Prob.: ${s.gapPP.toFixed(3)}`;
         els.plotTooltip.innerHTML =
           `<strong>Aln site ${s.site}</strong> (${uTxt})<br>` +
-          `ML: <code>${s.mlState}</code> (${s.isGap ? `gap ${s.gapPP.toFixed(3)}` : s.mlPP.toFixed(3)})${altTxt}${s.isGap ? "" : gapTxt}`;
+          `ML: <code>${s.mlState}</code> (${s.isGap ? `gap ${s.gapPP.toFixed(3)}` : s.mlPP.toFixed(3)})${altTxt}${s.isGap ? "" : gapTxt}${refTxt}`;
         els.plotTooltip.hidden = false;
         const hostRect = host.getBoundingClientRect();
         const relX = evt.clientX - hostRect.left;
@@ -363,6 +360,10 @@
       const statusBadge = siteObj.isGap
         ? `<span class="tag-gap">Inferred Gap</span>`
         : `<span class="badge-neutral">Seq pos #${siteObj.ungappedPos}</span>`;
+      const refEntry = state.refMap ? state.refMap[siteObj.site - 1] : null;
+      const refBadge = refEntry
+        ? `<span class="badge-ref">Ref ${refEntry.refPos ? `#${refEntry.refPos}` : "gap"} (${esc(refEntry.refState)})</span>`
+        : "";
       const ambBadge = siteObj.isAmbiguous ? `<span class="tag-ambig">Ambiguous</span>` : "";
       const heroColor = siteObj.isGap
         ? "#64748b"
@@ -422,7 +423,7 @@
           <div class="detail-hero">
             <span class="hero-state-tile" style="background:${heroColor}">${esc(siteObj.mlState)}</span>
             <div>
-              <h4>Aln site ${siteObj.site} ${statusBadge} ${ambBadge}</h4>
+              <h4>Aln site ${siteObj.site} ${statusBadge} ${refBadge} ${ambBadge}</h4>
               <div class="detail-meta">
                 ${siteObj.isGap
                   ? `Gap Prob.=${siteObj.gapPP.toFixed(4)} (binary JC2 model) · Conditional H: <span class="mono">${siteObj.entropy.toFixed(2)}</span> bits`
@@ -496,6 +497,7 @@
         let va, vb;
         switch (state.sortCol) {
           case "ungapped": va = a.ungappedPos ?? 999999; vb = b.ungappedPos ?? 999999; break;
+          case "refPos": va = (state.refMap && state.refMap[a.site - 1]?.refPos) ?? 999999; vb = (state.refMap && state.refMap[b.site - 1]?.refPos) ?? 999999; break;
           case "mlState": va = a.mlState; vb = b.mlState; break;
           case "mlPP": va = a.mlPP; vb = b.mlPP; break;
           case "secondState": va = a.secondState; vb = b.secondState; break;
@@ -515,9 +517,11 @@
       if (!host || !state.analysis) return;
 
       const rows = getFilteredTableRows();
+      const hasRef = !!state.refMap;
       const cols = [
         { key: "site", label: "Aln site", num: true },
         { key: "ungapped", label: "Seq pos", num: true },
+        ...(hasRef ? [{ key: "refPos", label: "Ref pos", tip: `1-based position in ${state.refSeqId}`, num: true }] : []),
         { key: "mlState", label: "ML", num: false },
         { key: "mlPP", label: "ML Prob.", num: true },
         { key: "secondState", label: "2nd", num: false },
@@ -542,11 +546,16 @@
               .map((s) => {
                 const sel = s.site === state.selectedSite ? "is-selected" : "";
                 const uTxt = s.ungappedPos ? String(s.ungappedPos) : "—";
+                const refEntry = hasRef ? state.refMap[s.site - 1] : null;
+                const refCell = hasRef
+                  ? `<td class="num">${refEntry && refEntry.refPos ? `${refEntry.refPos} (${esc(refEntry.refState)})` : "—"}</td>`
+                  : "";
                 const ppCol = GeneticCode.confidenceBandColor(s.mlPP);
                 return `
                   <tr class="${sel}" data-site="${s.site}">
                     <td class="num">${s.site}</td>
                     <td class="num">${uTxt}</td>
+                    ${refCell}
                     <td class="mono"><strong>${esc(s.mlState)}</strong></td>
                     <td class="num" style="color:${ppCol};font-weight:600">${s.mlPP.toFixed(3)}</td>
                     <td class="mono">${esc(s.secondState || "—")}</td>
@@ -597,12 +606,19 @@
 
     function exportTableTsv() {
       const rows = getFilteredTableRows();
-      const header = ["Node", "Site", "UngappedPos", "ML_State", "ML_PP", "Second_State", "Second_PP", "Gap_PP", "Entropy_bits", "Ambiguous", "Gap"].join("\t");
-      const lines = rows.map((s) =>
-        [
+      const hasRef = !!state.refMap;
+      const header = [
+        "Node", "Aln_Site", "Seq_Pos",
+        ...(hasRef ? [`Ref_Pos_${state.refSeqId}`] : []),
+        "ML_State", "ML_Prob", "Second_State", "Second_Prob", "Gap_Prob", "Entropy_bits", "Ambiguous", "Gap",
+      ].join("\t");
+      const lines = rows.map((s) => {
+        const refPos = hasRef ? (state.refMap[s.site - 1]?.refPos ?? "") : null;
+        return [
           state.selectedNodeId,
           s.site,
           s.ungappedPos ?? "",
+          ...(hasRef ? [refPos] : []),
           s.mlState,
           s.mlPP.toFixed(5),
           s.secondState || "",
@@ -611,8 +627,8 @@
           s.entropy.toFixed(4),
           s.isAmbiguous ? "TRUE" : "FALSE",
           s.isGap ? "TRUE" : "FALSE",
-        ].join("\t")
-      );
+        ].join("\t");
+      });
       return [header].concat(lines).join("\n") + "\n";
     }
 

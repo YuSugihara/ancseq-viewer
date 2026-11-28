@@ -9,12 +9,14 @@
   const CompareView = root.AncseqViewer.CompareView;
   const SequenceView = root.AncseqViewer.SequenceView;
   const MsaView = root.AncseqViewer.MsaView;
+  const StructureView = root.AncseqViewer.StructureView;
   const Exporter = root.AncseqViewer.Exporter;
 
   const state = {
     dataset: null,
     selectedNodeId: null,
     selectedSite: 1,
+    refSeqId: "",
     compareAncId: null,
     compareDescId: null,
     alphabet: "AA",
@@ -28,12 +30,13 @@
     treeBootMode: "all",
     treeLabelMode: "smart",
     treeColorByPP: true,
-    activeTab: "sites", // 'sites' | 'compare' | 'sequences' | 'msa'
+    activeTab: "sites", // 'sites' | 'compare' | 'sequences' | 'msa' | 'structure'
     treeView: null,
     siteView: null,
     compareView: null,
     sequenceView: null,
     msaView: null,
+    structureView: null,
   };
 
   function $(id) {
@@ -193,6 +196,7 @@
     state.minGapProb = Number.isFinite(cli.minGapProb) ? cli.minGapProb : 0.50;
     state.alphabet = Analysis.getDefaultAlphabet(ds);
     state.selectedSite = 1;
+    state.refSeqId = "";
     state.mapSiteOnTree = false;
 
     const summaries = Analysis.summarizeAllNodes(ds, {
@@ -290,6 +294,18 @@
     $("val-min-prob").textContent = state.minProb.toFixed(2);
     $("slider-min-gap").value = state.minGapProb.toFixed(2);
     $("val-min-gap").textContent = state.minGapProb.toFixed(2);
+
+    const refGroup = $("ref-seq-ctrl-group");
+    const refSel = $("ref-seq-select");
+    if (refGroup && refSel) {
+      const tips = Array.from(ds.extantSeqs.keys());
+      refGroup.hidden = tips.length === 0;
+      if (tips.length > 0) {
+        refSel.innerHTML =
+          `<option value="" ${!state.refSeqId ? "selected" : ""}>None (Aln site)</option>` +
+          tips.map((id) => `<option value="${id}" ${id === state.refSeqId ? "selected" : ""}>${id}</option>`).join("");
+      }
+    }
   }
 
   function syncTreeModeBar(siteMap) {
@@ -365,6 +381,7 @@
     }
 
     const siteMap = computeCurrentSiteMap();
+    const refMap = state.refSeqId ? Analysis.buildRefNumbering(ds, state.refSeqId, state.alphabet) : null;
     syncTreeModeBar(siteMap);
 
     state.treeView.updateData(ds, summaries, {
@@ -380,6 +397,8 @@
       analysis: nodeAnalysis,
       selectedNodeId: state.selectedNodeId,
       selectedSite: state.selectedSite,
+      refSeqId: state.refSeqId,
+      refMap,
       minProb: state.minProb,
       minGapProb: state.minGapProb,
       alphabet: state.alphabet,
@@ -392,6 +411,8 @@
       descId: state.compareDescId,
       selectedNodeId: state.selectedNodeId,
       selectedSite: state.selectedSite,
+      refSeqId: state.refSeqId,
+      refMap,
       mapSiteOnTree: state.mapSiteOnTree,
       minProb: state.minProb,
       minGapProb: state.minGapProb,
@@ -402,6 +423,8 @@
       dataset: ds,
       selectedNodeId: state.selectedNodeId,
       selectedSite: state.selectedSite,
+      refSeqId: state.refSeqId,
+      refMap,
       mapSiteOnTree: state.mapSiteOnTree,
       minProb: state.minProb,
       minGapProb: state.minGapProb,
@@ -425,6 +448,22 @@
       treeBootMode: state.treeBootMode,
       treeColorByPP: state.treeColorByPP,
     });
+
+    if (state.structureView) {
+      state.structureView.update({
+        dataset: ds,
+        selectedNodeId: state.selectedNodeId,
+        selectedSite: state.selectedSite,
+        compareAncId: state.compareAncId,
+        compareDescId: state.compareDescId,
+        refSeqId: state.refSeqId,
+        refMap,
+        minProb: state.minProb,
+        minGapProb: state.minGapProb,
+        altAllThreshold: state.altAllThreshold,
+        alphabet: state.alphabet,
+      });
+    }
   }
 
   function switchTab(tabName) {
@@ -444,6 +483,8 @@
     state.treeView.setOptions({ activeTab: tabName });
     if (tabName === "msa") {
       requestAnimationFrame(() => state.msaView.render());
+    } else if (tabName === "structure") {
+      requestAnimationFrame(() => state.structureView?.render(false));
     } else {
       requestAnimationFrame(() => state.treeView.render());
     }
@@ -466,6 +507,7 @@
     state.siteView.setSelectedSite(state.selectedSite);
     state.compareView.setSelectedSite(state.selectedSite);
     state.sequenceView.setSelectedSite(state.selectedSite);
+    state.structureView?.setSelectedSite(state.selectedSite);
     if (state.mapSiteOnTree) {
       const siteMap = computeCurrentSiteMap();
       syncTreeModeBar(siteMap);
@@ -592,6 +634,23 @@
         renderAllViews();
       },
     });
+
+    if (StructureView) {
+      state.structureView = StructureView.createStructureView({
+        offlineNotice: $("str-offline-notice"),
+        emptyCard: $("str-empty-card"),
+        stageWrap: $("str-stage-wrap"),
+        canvas: $("str-mol3d-canvas"),
+        chainSelect: $("str-chain-select"),
+        anchorSelect: $("str-anchor-select"),
+        summaryBadge: $("str-summary-badge"),
+        readout: $("str-readout"),
+        legend: $("str-legend"),
+      });
+      state.structureView.setCallbacks({
+        onSelectSite: (site) => selectSite(site),
+      });
+    }
   }
 
   function initTheme() {
@@ -613,6 +672,7 @@
       state.treeView.render();
       state.siteView.render();
       state.msaView.render();
+      state.structureView?.render(false);
     }
   }
 
@@ -735,6 +795,12 @@
 
     $("btn-demo-aa")?.addEventListener("click", () => loadDemo("data/demo_aa.zip", "AVR-Mgk (AA demo)"));
     $("btn-demo-dna")?.addEventListener("click", () => loadDemo("data/demo_dna.zip", "AVR-Mgk (DNA + Codon demo)"));
+
+    // Reference numbering selector
+    $("ref-seq-select")?.addEventListener("change", (e) => {
+      state.refSeqId = e.target.value;
+      renderAllViews();
+    });
 
     // Threshold sliders
     $("slider-min-prob")?.addEventListener("input", (e) => {
@@ -977,6 +1043,98 @@
       }
     });
 
+    // 3D Structure tab controls
+    async function loadStructureFromFile(file) {
+      if (!file || !state.structureView) return;
+      const lower = file.name.toLowerCase();
+      let text;
+      if (lower.endsWith(".gz")) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        text = new TextDecoder("utf-8").decode(root.fflate.gunzipSync(bytes));
+      } else {
+        text = await file.text();
+      }
+      const fmt = lower.includes(".cif") ? "cif" : "pdb";
+      state.structureView.loadStructureText(text, file.name, fmt);
+      showToast(`Loaded 3D structure: ${file.name}`);
+    }
+
+    const strDz = $("str-dropzone");
+    if (strDz) {
+      strDz.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        strDz.classList.add("is-dragover");
+      });
+      strDz.addEventListener("dragleave", () => strDz.classList.remove("is-dragover"));
+      strDz.addEventListener("drop", async (e) => {
+        e.preventDefault();
+        strDz.classList.remove("is-dragover");
+        const file = e.dataTransfer?.files?.[0];
+        if (file) {
+          try {
+            await loadStructureFromFile(file);
+          } catch (err) {
+            showToast(err.message, true);
+          }
+        }
+      });
+    }
+    $("btn-str-pick")?.addEventListener("click", () => $("input-str-file").click());
+    $("btn-str-change")?.addEventListener("click", () => $("input-str-file").click());
+    $("input-str-file")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (file) {
+        try {
+          await loadStructureFromFile(file);
+        } catch (err) {
+          showToast(err.message, true);
+        } finally {
+          e.target.value = "";
+        }
+      }
+    });
+    $("btn-str-demo")?.addEventListener("click", async () => {
+      try {
+        const resp = await fetch("data/AVR-Mgk1_AlphaFold2.pdb");
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const text = await resp.text();
+        state.structureView.loadStructureText(text, "AVR-Mgk1_AlphaFold2.pdb", "pdb");
+        showToast("Loaded AVR-Mgk1 AlphaFold2 structure");
+      } catch (err) {
+        showToast(`Failed to load demo structure: ${err.message}`, true);
+      }
+    });
+    $("str-color-seg")?.querySelectorAll("button[data-strcolor]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $("str-color-seg").querySelectorAll("button").forEach((b) => b.classList.remove("is-active"));
+        btn.classList.add("is-active");
+        state.structureView?.setColorMode(btn.dataset.strcolor);
+      });
+    });
+    $("str-style-seg")?.querySelectorAll("button[data-strstyle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $("str-style-seg").querySelectorAll("button").forEach((b) => b.classList.remove("is-active"));
+        btn.classList.add("is-active");
+        state.structureView?.setStyleMode(btn.dataset.strstyle);
+      });
+    });
+    $("str-chain-select")?.addEventListener("change", (e) => state.structureView?.setChainId(e.target.value));
+    $("str-anchor-select")?.addEventListener("change", (e) => state.structureView?.setAnchorId(e.target.value));
+    $("chk-str-highlight")?.addEventListener("change", (e) => state.structureView?.setHighlightSelected(e.target.checked));
+    $("chk-str-labels")?.addEventListener("change", (e) => state.structureView?.setShowLabels(e.target.checked));
+    $("chk-str-spin")?.addEventListener("change", (e) => state.structureView?.setSpinning(e.target.checked));
+    $("btn-str-reset")?.addEventListener("click", () => state.structureView?.resetCamera());
+    $("btn-str-png")?.addEventListener("click", () => {
+      const uri = state.structureView?.snapshotPng();
+      if (!uri) return;
+      const a = document.createElement("a");
+      a.href = uri;
+      a.download = `${state.dataset?.name || "ancseq"}_${state.selectedNodeId || "structure"}_3d.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    });
+
     // Keyboard shortcuts
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && $("about-modal") && !$("about-modal").hidden) {
@@ -999,6 +1157,7 @@
         state.treeView.render();
         state.siteView.render();
         state.msaView.render();
+        state.structureView?.render(false);
       }, 140);
     });
   }

@@ -12,7 +12,9 @@ A 100% client-side, static GitHub Pages web application for interactively visual
 - **On-the-fly Codon & Amino Acid Views (DNA Mode):** Automatically computes codon probabilities (`P(xyz) = p1[x] * p2[y] * p3[z]`) and translated amino acid probabilities directly from DNA-mode outputs, matching `ancseq`.
 - **Branch & Node Comparison:** Compare any ancestral node against another internal node or extant tip sequence to list substitutions, synonymous vs. nonsynonymous codon changes, and insertions/deletions.
 - **ML & AltAll Sequence Design:** Dynamically generate maximum-likelihood (ML) and AltAll (alternative states above a tunable 2nd-state threshold) sequences and copy or download FASTA files.
-- **Canvas MSA Viewer:** Scrollable multiple sequence alignment ordered by the phylogenetic tree with the selected ancestral node pinned as the reference row.
+- **Canvas MSA Viewer:** Scrollable multiple sequence alignment ordered by the phylogenetic tree (with side-by-side aligned Tree + MSA view and pinned selected node reference).
+- **3D Structure Mapping (`3Dmol.js`):** Drop any `.pdb`/`.cif` structure (or load the bundled AVR-Mgk1 AlphaFold2 structure from [YuSugihara/Sugihara_et_al_2022](https://github.com/YuSugihara/Sugihara_et_al_2022)) to project posterior probabilities, branch mutations, or AltAll swaps directly onto 3D coordinates.
+- **Reference Residue Numbering:** Align positions across tables, plots, and 3D views to any chosen extant sequence.
 - **Publication & Offline Exports:** Export SVG/PNG figures, TSV tables, FASTA sequences, or a **single self-contained offline HTML file** with the current dataset embedded.
 
 ## Supported Input Files

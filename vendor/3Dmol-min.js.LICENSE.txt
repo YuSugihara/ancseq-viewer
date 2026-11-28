@@ -1,0 +1,2 @@
+3Dmol.js (https://3dmol.org / https://github.com/3dmol/3Dmol.js) is distributed under the 3-Clause BSD License.
+See https://github.com/3dmol/3Dmol.js/blob/main/LICENSE for the upstream license text.
