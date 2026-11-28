@@ -329,6 +329,7 @@
       hoveredResi: null,
       lastHoveredKey: null,
       cachedNodeAnalysis: null,
+      cachedAaRefMap: null,
       cachedCmp: null,
       cachedMutByResi: new Map(),
       cachedSwapByResi: new Map(),
@@ -370,6 +371,7 @@
       state.needsModelLoad = false;
       state.needsZoom = false;
       state.cachedNodeAnalysis = null;
+      state.cachedAaRefMap = null;
       state.cachedCmp = null;
       state.cachedMutByResi = new Map();
       state.cachedSwapByResi = new Map();
@@ -590,7 +592,8 @@
       const nodeAnalysis = state.cachedNodeAnalysis;
       const siteObj = aaSite && nodeAnalysis ? nodeAnalysis.sites[aaSite - 1] : null;
       const mut = aaSite ? state.cachedMutByResi.get(resi) : null;
-      const refEntry = aaSite && state.refMap ? state.refMap[aaSite - 1] : null;
+      const aaRefMap = state.cachedAaRefMap || state.refMap;
+      const refEntry = aaSite && aaRefMap ? aaRefMap[aaSite - 1] : null;
       let extra = "";
       if (state.colorMode === "mutations" && state.compareAncId && state.compareDescId && aaSite) {
         extra = mut
@@ -659,7 +662,8 @@
       }
 
       const globalSite = toGlobalSite(aaSite);
-      const refEntry = state.refMap ? state.refMap[aaSite - 1] : null;
+      const aaRefMap = state.cachedAaRefMap || state.refMap;
+      const refEntry = aaRefMap ? aaRefMap[aaSite - 1] : null;
       const col = siteObj.isGap ? "#64748b" : GeneticCode.getResidueColor(siteObj.mlState, "AA");
       const seqPosTxt = siteObj.ungappedPos ? ` · ${esc(state.selectedNodeId)} #${siteObj.ungappedPos}` : " · Gap";
       const refTxt = refEntry && refEntry.refPos ? ` · Ref #${refEntry.refPos}` : "";
@@ -838,6 +842,10 @@
           })
         : null;
       state.cachedNodeAnalysis = nodeAnalysis;
+      state.cachedAaRefMap =
+        state.refSeqId && state.dataset
+          ? Analysis.buildRefNumbering(state.dataset, state.refSeqId, "AA")
+          : null;
 
       const mutByResi = new Map();
       let cmp = null;

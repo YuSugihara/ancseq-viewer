@@ -499,7 +499,7 @@
           case "ungapped": va = a.ungappedPos ?? 999999; vb = b.ungappedPos ?? 999999; break;
           case "refPos": va = (state.refMap && state.refMap[a.site - 1]?.refPos) ?? 999999; vb = (state.refMap && state.refMap[b.site - 1]?.refPos) ?? 999999; break;
           case "mlState": va = a.mlState; vb = b.mlState; break;
-          case "mlPP": va = a.mlPP; vb = b.mlPP; break;
+          case "mlPP": va = a.isGap ? -1 : a.mlPP; vb = b.isGap ? -1 : b.mlPP; break;
           case "secondState": va = a.secondState; vb = b.secondState; break;
           case "secondPP": va = a.secondPP; vb = b.secondPP; break;
           case "gapPP": va = a.gapPP; vb = b.gapPP; break;
@@ -551,13 +551,16 @@
                   ? `<td class="num">${refEntry && refEntry.refPos ? `${refEntry.refPos} (${esc(refEntry.refState)})` : "—"}</td>`
                   : "";
                 const ppCol = GeneticCode.confidenceBandColor(s.mlPP);
+                const mlProbCell = s.isGap
+                  ? `<td class="num muted" title="Inferred gap — see Gap Prob.">—</td>`
+                  : `<td class="num" style="color:${ppCol};font-weight:600">${s.mlPP.toFixed(3)}</td>`;
                 return `
                   <tr class="${sel}" data-site="${s.site}">
                     <td class="num">${s.site}</td>
                     <td class="num">${uTxt}</td>
                     ${refCell}
                     <td class="mono"><strong>${esc(s.mlState)}</strong></td>
-                    <td class="num" style="color:${ppCol};font-weight:600">${s.mlPP.toFixed(3)}</td>
+                    ${mlProbCell}
                     <td class="mono">${esc(s.secondState || "—")}</td>
                     <td class="num">${s.secondState ? s.secondPP.toFixed(3) : "—"}</td>
                     <td class="num">${s.gapPP.toFixed(3)}</td>
@@ -620,7 +623,7 @@
           s.ungappedPos ?? "",
           ...(hasRef ? [refPos] : []),
           s.mlState,
-          s.mlPP.toFixed(5),
+          s.isGap ? "" : s.mlPP.toFixed(5),
           s.secondState || "",
           s.secondState ? s.secondPP.toFixed(5) : "",
           s.gapPP.toFixed(5),

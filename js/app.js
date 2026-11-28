@@ -1305,19 +1305,34 @@
 
   function tryBootEmbeddedPayload() {
     const tag = $("ancseq-embedded-data");
-    if (!tag || !tag.textContent.trim()) return false;
-    try {
-      const bytes = Parser.base64ToUint8(tag.textContent.trim());
-      const jsonBytes = root.fflate.gunzipSync(bytes);
-      const bundle = JSON.parse(new TextDecoder("utf-8").decode(jsonBytes));
-      const ds = Parser.fromSerializable(bundle);
-      activateDataset(ds);
-      return true;
-    } catch (err) {
-      console.error("Failed to decode embedded dataset:", err);
-      setLoaderStatus(`Failed to load embedded dataset: ${err.message}`, true);
-      return false;
+    if (tag && tag.textContent.trim()) {
+      try {
+        const bytes = Parser.base64ToUint8(tag.textContent.trim());
+        const jsonBytes = root.fflate.gunzipSync(bytes);
+        const bundle = JSON.parse(new TextDecoder("utf-8").decode(jsonBytes));
+        const ds = Parser.fromSerializable(bundle);
+        activateDataset(ds);
+        return true;
+      } catch (err) {
+        console.error("Failed to decode embedded dataset:", err);
+        setLoaderStatus(`Failed to load embedded dataset: ${err.message}`, true);
+        return false;
+      }
     }
+    const zipTag = $("ancseq-embedded-zip");
+    if (zipTag && zipTag.textContent.trim()) {
+      try {
+        const bytes = Parser.base64ToUint8(zipTag.textContent.trim());
+        const ds = Parser.parseZipBuffer(bytes.buffer, zipTag.dataset.name || "ancseq_results");
+        activateDataset(ds);
+        return true;
+      } catch (err) {
+        console.error("Failed to decode embedded ZIP dataset:", err);
+        setLoaderStatus(`Failed to load embedded ZIP dataset: ${err.message}`, true);
+        return false;
+      }
+    }
+    return false;
   }
 
   document.addEventListener("DOMContentLoaded", () => {

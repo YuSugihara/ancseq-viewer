@@ -217,16 +217,31 @@
 
     const firstCols = lines[0].split("\t");
     const nDataCols = firstCols.length - 2;
+    const isCodonToken = (tok) => {
+      const t = (tok || "").trim();
+      return t.length === 3 || t === "---";
+    };
     const isCodonLike =
-      hintMode === "CODON" ||
-      hintMode === "DNA" ||
-      (nDataCols % 4 === 0 && nDataCols >= 8 && (firstCols[2].length === 3 || firstCols[2] === "---"));
+      nDataCols % 4 === 0 &&
+      nDataCols >= 8 &&
+      (hintMode === "CODON" || lines.slice(0, 20).some((l) => isCodonToken(l.split("\t")[2])));
+    const isDnaLike =
+      !isCodonLike &&
+      (hintMode === "DNA" ||
+        lines.slice(0, 20).every((l) => {
+          const t = (l.split("\t")[2] || "").trim().toUpperCase();
+          return !t || t === "-" || t === "A" || t === "C" || t === "G" || t === "T";
+        }));
     const k = isCodonLike ? nDataCols / 4 : nDataCols / 2;
     if (!Number.isInteger(k) || k < 1) {
       throw new Error("Unrecognized column structure in ancestral_state_result.sort.tsv.");
     }
 
-    const states = isCodonLike ? GeneticCode.CODONS : GeneticCode.AMINO_ACIDS;
+    const states = isCodonLike
+      ? GeneticCode.CODONS
+      : isDnaLike
+        ? GeneticCode.NUCLEOTIDES
+        : GeneticCode.AMINO_ACIDS;
     const stateIndex = new Map(states.map((s, idx) => [s, idx]));
     const nStates = states.length;
     const stride = nStates + 1;
@@ -285,7 +300,7 @@
       probs,
       mlStates,
       nodeNames,
-      modeOverride: isCodonLike ? "CODON" : "AA",
+      modeOverride: isCodonLike ? "CODON" : isDnaLike ? "DNA" : "AA",
       isSparseFromSort: true,
     };
   }
@@ -330,9 +345,21 @@
       findAllBy((e) => e.base.endsWith(".log") && !e.path.includes("10_asr/") && !e.path.includes("20_indels/"))[0] ||
       null;
 
-    const fastaExts = /\.(fa|fasta|fna|faa|fas|aln)$/i;
+    const fastaExts = /\.(fa|fasta|fna|faa|fas|aln|fst|fsa|fnn|seq)$/i;
+    const nonFastaExts = /\.(treefile|log|iqtree|bionj|mldist|gz|nex|contree|ufboot|out|err|phy|binary|ckp|splits|model|html|tsv)$/i;
+    const looksLikeFastaHeader = (entry) => {
+      try {
+        const txt = decodeUtf8(
+          entry.content instanceof Uint8Array ? entry.content.subarray(0, 64) : entry.content
+        );
+        return txt.trimStart().startsWith(">");
+      } catch (_e) {
+        return false;
+      }
+    };
     const extantFastaFile =
       findBy((e) => e.path.includes("00_tree/") && fastaExts.test(e.base) && !e.base.endsWith(".binary")) ||
+      findBy((e) => e.path.includes("00_tree/") && !nonFastaExts.test(e.base) && looksLikeFastaHeader(e)) ||
       findAllBy(
         (e) =>
           fastaExts.test(e.base) &&
@@ -421,6 +448,20 @@
 
     const mode = rawMode || runInfo.cliOptions.mode || probData.modeOverride || detectModeFromStates(probData.states);
     const extantSeqs = extantFastaText ? parseFasta(extantFastaText) : new Map();
+    if (extantSeqs.size > 0) {
+      const normKey = (s) => String(s || "").replace(/[^A-Za-z0-9_.-]/g, "_");
+      const bySanitized = new Map();
+      for (const [k, v] of extantSeqs.entries()) {
+        const nk = normKey(k);
+        if (!bySanitized.has(nk)) bySanitized.set(nk, v);
+      }
+      for (const leaf of asrTree.leaves) {
+        if (!extantSeqs.has(leaf.id)) {
+          const matched = bySanitized.get(normKey(leaf.id));
+          if (matched !== undefined) extantSeqs.set(leaf.id, matched);
+        }
+      }
+    }
     const ancFastaSeqs = ancFastaText ? parseFasta(ancFastaText) : new Map();
 
     // Verify if root/node IDs match probData

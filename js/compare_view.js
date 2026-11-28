@@ -103,6 +103,14 @@
         .sort((a, b) => {
           let va, vb;
           switch (state.sortCol) {
+            case "ancPos": va = a.ancPos ?? 999999; vb = b.ancPos ?? 999999; break;
+            case "descPos": va = a.descPos ?? 999999; vb = b.descPos ?? 999999; break;
+            case "refPos":
+              va = (state.refMap && state.refMap[a.site - 1]?.refPos) ?? 999999;
+              vb = (state.refMap && state.refMap[b.site - 1]?.refPos) ?? 999999;
+              break;
+            case "change": va = `${a.ancState}->${a.descState}`; vb = `${b.ancState}->${b.descState}`; break;
+            case "aaChange": va = `${a.ancAA || ""}->${a.descAA || ""}`; vb = `${b.ancAA || ""}->${b.descAA || ""}`; break;
             case "type": va = a.type; vb = b.type; break;
             case "ancPP": va = a.ancPP; vb = b.ancPP; break;
             case "descPP": va = a.descPP; vb = b.descPP; break;

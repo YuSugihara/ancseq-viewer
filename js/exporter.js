@@ -147,8 +147,13 @@
     }
 
     docClone.querySelector("#ancseq-embedded-data")?.remove();
+    docClone.querySelector("#ancseq-embedded-zip")?.remove();
     const head = docClone.querySelector("head");
     const body = docClone.querySelector("body");
+    docClone.querySelectorAll('script[src="vendor/3Dmol-min.js"]').forEach((sc) => {
+      sc.setAttribute("src", "https://yusugihara.github.io/ancseq-viewer/vendor/3Dmol-min.js");
+      sc.setAttribute("async", "");
+    });
 
     // Replace stylesheet link with inline style
     head.querySelectorAll('link[rel="stylesheet"]').forEach((l) => l.remove());
