@@ -137,7 +137,7 @@
           ${synPart}
           <span class="cmp-pill">Insertions: <strong>${cmp.counts.insertions}</strong></span>
           <span class="cmp-pill">Deletions: <strong>${cmp.counts.deletions}</strong></span>
-          <span class="cmp-pill">High conf (PP ≥ 0.80): <strong>${cmp.counts.highConf}</strong></span>
+          <span class="cmp-pill">High conf (Prob. ≥ 0.80): <strong>${cmp.counts.highConf}</strong></span>
         </div>
       `;
 
@@ -150,9 +150,9 @@
         { key: "change", label: "Change", num: false },
         ...(isCodon ? [{ key: "aaChange", label: "AA Change", num: false }] : []),
         { key: "type", label: "Type", num: false },
-        { key: "ancPP", label: "Anc PP", num: true },
-        { key: "descPP", label: "Desc PP", num: true },
-        { key: "minPP", label: "Min PP", num: true },
+        { key: "ancPP", label: "Anc Prob.", num: true },
+        { key: "descPP", label: "Desc Prob.", num: true },
+        { key: "minPP", label: "Min Prob.", num: true },
       ];
 
       const ths = cols

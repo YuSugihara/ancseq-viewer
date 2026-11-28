@@ -1,14 +1,24 @@
-/* High-performance Canvas Multiple Sequence Alignment viewer (extant + ancestral sequences) */
+/* High-performance Canvas MSA viewer with pixel-locked side-by-side Phylogenetic Tree mode */
 (function (root) {
   "use strict";
 
   const GeneticCode = root.AncseqViewer.GeneticCode;
   const Analysis = root.AncseqViewer.Analysis;
   const Newick = root.AncseqViewer.Newick;
+  const TreeView = root.AncseqViewer.TreeView;
+
+  function esc(s) {
+    return String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
 
   function createMsaView(els) {
     const state = {
       dataset: null,
+      summaries: new Map(),
       selectedNodeId: null,
       selectedSite: 1,
       minProb: 0.05,
@@ -16,163 +26,43 @@
       alphabet: "AA",
       colorMode: "diff", // 'diff' | 'chemistry' | 'pp'
       zoomLevel: "normal", // 'compact' | 'normal' | 'large'
+      layoutMode: "aligned", // 'aligned' | 'list'
       showAncestors: true,
       showExtant: true,
-      rows: [], // { id, label, isExtant, isRef, tokens, pps }
+      siteMap: null,
+      treeMode: "phylogram",
+      treeLadderize: "up",
+      treeShowLabels: true,
+      treeShowBoot: true,
+      treeColorByPP: true,
+      refRow: null,
+      listRows: [],
+      alignedRows: [],
       nSites: 0,
+      alignedTreeView: null,
       callbacks: {},
     };
 
     const ZOOM_CELL = {
-      compact: { cw: 8, ch: 16, font: 9 },
-      normal: { cw: 14, ch: 20, font: 11 },
-      large: { cw: 20, ch: 24, font: 12.5 },
+      compact: { cw: 9, ch: 18, font: 9.5 },
+      normal: { cw: 14, ch: 22, font: 11 },
+      large: { cw: 20, ch: 26, font: 12.5 },
     };
 
-    function setCallbacks(cbs) {
-      state.callbacks = cbs || {};
-    }
-
-    function buildRows() {
-      if (!state.dataset) return;
-      const ds = state.dataset;
-      const rows = [];
-
-      // Reference row pinned at top: currently selected ancestral node
-      const refAnalysis = Analysis.analyzeNode(ds, state.selectedNodeId, {
-        minProb: state.minProb,
-        minGapProb: state.minGapProb,
-        alphabet: state.alphabet,
-      });
-      if (!refAnalysis) return;
-      state.nSites = refAnalysis.sites.length;
-
-      rows.push({
-        id: state.selectedNodeId,
-        label: `${state.selectedNodeId} (selected)`,
-        isExtant: false,
-        isRef: true,
-        tokens: refAnalysis.sites.map((s) => s.mlState),
-        pps: refAnalysis.sites.map((s) => (s.isGap ? s.gapPP : s.mlPP)),
-      });
-
-      const order = Newick.getDisplayOrder(ds.tree);
-
-      if (state.showAncestors) {
-        for (const node of order.internals) {
-          if (node.id === state.selectedNodeId || !ds.probs[node.id]) continue;
-          const a = Analysis.analyzeNode(ds, node.id, {
-            minProb: state.minProb,
-            minGapProb: state.minGapProb,
-            alphabet: state.alphabet,
-          });
-          if (!a) continue;
-          rows.push({
-            id: node.id,
-            label: node.id,
-            isExtant: false,
-            isRef: false,
-            tokens: a.sites.map((s) => s.mlState),
-            pps: a.sites.map((s) => (s.isGap ? s.gapPP : s.mlPP)),
-          });
-        }
-      }
-
-      if (state.showExtant && ds.extantSeqs.size > 0) {
-        for (const leaf of order.leaves) {
-          const toks = Analysis.getExtantAlignedStates(ds, leaf.id, state.alphabet);
-          if (!toks) continue;
-          rows.push({
-            id: leaf.id,
-            label: leaf.id,
-            isExtant: true,
-            isRef: false,
-            tokens: toks,
-            pps: null,
-          });
-        }
-      }
-
-      state.rows = rows;
-    }
-
-    function update({ dataset, selectedNodeId, selectedSite, minProb, minGapProb, alphabet }) {
-      state.dataset = dataset;
-      state.selectedNodeId = selectedNodeId;
-      state.selectedSite = selectedSite || 1;
-      state.minProb = minProb;
-      state.minGapProb = minGapProb;
-      state.alphabet = alphabet;
-      buildRows();
-      render();
-    }
-
-    function setSelectedSite(site) {
-      state.selectedSite = site;
-      render();
-    }
-
-    function render() {
-      if (!els.canvas || !els.labelList || !state.rows.length) return;
-      const ds = state.dataset;
-
-      if (els.extantNotice) {
-        els.extantNotice.hidden = ds.extantSeqs.size > 0;
-      }
-
-      const baseCell = ZOOM_CELL[state.zoomLevel] || ZOOM_CELL.normal;
-      const cw = state.alphabet === "CODON" ? baseCell.cw * 2.2 : baseCell.cw;
-      const ch = baseCell.ch;
-      const rulerH = 24;
-      const nSites = state.nSites;
-      const W = Math.max(200, Math.ceil(nSites * cw));
-      const H = rulerH + state.rows.length * ch;
-
-      // Render left sticky row labels
-      els.labelList.innerHTML =
-        `<div class="msa-label-ruler" style="height:${rulerH}px">Sequence (${state.rows.length})</div>` +
-        state.rows
-          .map((r) => {
-            const cls = [
-              "msa-row-label",
-              r.isRef ? "is-ref" : "",
-              r.isExtant ? "is-extant" : "is-anc",
-            ].filter(Boolean).join(" ");
-            return `<div class="${cls}" style="height:${ch}px;line-height:${ch}px" data-id="${r.id}" data-extant="${r.isExtant ? "1" : "0"}" title="${r.label}">${r.label}</div>`;
-          })
-          .join("");
-
-      els.labelList.querySelectorAll(".msa-row-label").forEach((div) => {
-        div.addEventListener("click", () => {
-          const id = div.dataset.id;
-          const isExt = div.dataset.extant === "1";
-          if (!isExt && state.callbacks.onSelectNode) {
-            state.callbacks.onSelectNode(id);
-          } else if (isExt && state.callbacks.onCompareTip) {
-            state.callbacks.onCompareTip(id);
-          }
-        });
-      });
-
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const canvas = els.canvas;
-      canvas.width = Math.round(W * dpr);
-      canvas.height = Math.round(H * dpr);
-      canvas.style.width = `${W}px`;
-      canvas.style.height = `${H}px`;
-
+    function getPal() {
       const isDark = typeof document !== "undefined" && document.documentElement.dataset.theme === "dark";
-      const pal = isDark
+      return isDark
         ? {
             rulerBg: "#172033",
             rulerBorder: "#1f2937",
             rulerText: "#94a3b8",
-            refRowBg: "rgba(20, 184, 166, 0.14)",
+            refRowBg: "rgba(20, 184, 166, 0.16)",
             refLine: "#14b8a6",
             gapBg: "#1e293b",
             gapText: "#64748b",
             sameDot: "#475569",
             selBorder: "#14b8a6",
+            rowStripe: "rgba(255, 255, 255, 0.02)",
           }
         : {
             rulerBg: "#f8fafc",
@@ -184,47 +74,150 @@
             gapText: "#64748b",
             sameDot: "#94a3b8",
             selBorder: "#0f766e",
+            rowStripe: "rgba(15, 23, 42, 0.015)",
           };
+    }
 
-      const ctx = canvas.getContext("2d");
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, W, H);
+    function setCallbacks(cbs) {
+      state.callbacks = cbs || {};
+    }
 
-      // Ruler background
-      ctx.fillStyle = pal.rulerBg;
-      ctx.fillRect(0, 0, W, rulerH);
-      ctx.strokeStyle = pal.rulerBorder;
-      ctx.beginPath();
-      ctx.moveTo(0, rulerH - 0.5);
-      ctx.lineTo(W, rulerH - 0.5);
-      ctx.stroke();
+    function ensureAlignedTreeView() {
+      if (!state.alignedTreeView && els.alignedTreeHost) {
+        state.alignedTreeView = TreeView.createTreeView(els.alignedTreeHost, null, els.readout);
+        state.alignedTreeView.setCallbacks({
+          onSelectNode: (nodeId) => state.callbacks.onSelectNode && state.callbacks.onSelectNode(nodeId),
+          onSelectBranch: (ancId, descId) => state.callbacks.onSelectBranch && state.callbacks.onSelectBranch(ancId, descId),
+          onSelectTip: (tipId) => state.callbacks.onCompareTip && state.callbacks.onCompareTip(tipId),
+        });
+      }
+    }
 
-      // Ruler ticks
-      ctx.fillStyle = pal.rulerText;
-      ctx.font = '10px Menlo, Consolas, monospace';
-      ctx.textBaseline = "middle";
-      ctx.textAlign = "center";
-      const tickStep = cw < 10 ? 20 : 10;
-      for (let s = 1; s <= nSites; s++) {
-        if (s === 1 || s % tickStep === 0) {
-          const cx = (s - 0.5) * cw;
-          ctx.fillText(String(s), cx, rulerH / 2);
+    function buildRows() {
+      if (!state.dataset) return;
+      const ds = state.dataset;
+
+      // Ensure tree ladderize order matches before reading leaf display order
+      Newick.ladderize(ds.tree, state.treeLadderize);
+
+      const refAnalysis = Analysis.analyzeNode(ds, state.selectedNodeId, {
+        minProb: state.minProb,
+        minGapProb: state.minGapProb,
+        alphabet: state.alphabet,
+      });
+      if (!refAnalysis) return;
+      state.nSites = refAnalysis.sites.length;
+
+      const refRow = {
+        id: state.selectedNodeId,
+        label: `${state.selectedNodeId} (selected)`,
+        isExtant: false,
+        isRef: true,
+        tokens: refAnalysis.sites.map((s) => s.mlState),
+        pps: refAnalysis.sites.map((s) => (s.isGap ? s.gapPP : s.mlPP)),
+      };
+      state.refRow = refRow;
+
+      const order = Newick.getDisplayOrder(ds.tree);
+      const listRows = [refRow];
+
+      if (state.showAncestors) {
+        for (const node of order.internals) {
+          if (node.id === state.selectedNodeId || !ds.probs[node.id]) continue;
+          const a = Analysis.analyzeNode(ds, node.id, {
+            minProb: state.minProb,
+            minGapProb: state.minGapProb,
+            alphabet: state.alphabet,
+          });
+          if (!a) continue;
+          listRows.push({
+            id: node.id,
+            label: node.id,
+            isExtant: false,
+            isRef: false,
+            tokens: a.sites.map((s) => s.mlState),
+            pps: a.sites.map((s) => (s.isGap ? s.gapPP : s.mlPP)),
+          });
         }
       }
 
-      const refRow = state.rows[0];
+      const alignedRows = [];
+      if (ds.extantSeqs.size > 0) {
+        for (const leaf of order.leaves) {
+          const toks = Analysis.getExtantAlignedStates(ds, leaf.id, state.alphabet);
+          if (!toks) continue;
+          const rowObj = {
+            id: leaf.id,
+            label: leaf.id,
+            isExtant: true,
+            isRef: false,
+            tokens: toks,
+            pps: null,
+          };
+          alignedRows.push(rowObj);
+          if (state.showExtant) listRows.push(rowObj);
+        }
+      }
+
+      state.listRows = listRows;
+      state.alignedRows = alignedRows;
+    }
+
+    function update({
+      dataset,
+      summaries,
+      selectedNodeId,
+      selectedSite,
+      minProb,
+      minGapProb,
+      alphabet,
+      siteMap,
+      treeMode,
+      treeLadderize,
+      treeShowLabels,
+      treeShowBoot,
+      treeColorByPP,
+    }) {
+      state.dataset = dataset;
+      if (summaries) state.summaries = summaries;
+      state.selectedNodeId = selectedNodeId;
+      state.selectedSite = selectedSite || 1;
+      state.minProb = minProb;
+      state.minGapProb = minGapProb;
+      state.alphabet = alphabet;
+      if (siteMap !== undefined) state.siteMap = siteMap;
+      if (treeMode !== undefined) state.treeMode = treeMode;
+      if (treeLadderize !== undefined) state.treeLadderize = treeLadderize;
+      if (treeShowLabels !== undefined) state.treeShowLabels = treeShowLabels;
+      if (treeShowBoot !== undefined) state.treeShowBoot = treeShowBoot;
+      if (treeColorByPP !== undefined) state.treeColorByPP = treeColorByPP;
+
+      buildRows();
+      render();
+    }
+
+    function setSelectedSite(site) {
+      state.selectedSite = site;
+      render();
+    }
+
+    function drawCells(ctx, rows, refRow, startY, cw, ch, baseFont, pal, totalH) {
+      const nSites = state.nSites;
       const showLetters = cw >= 11;
-      ctx.font = `${baseCell.font}px Menlo, Consolas, monospace`;
+      ctx.font = `${baseFont}px Menlo, Consolas, monospace`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
-      for (let rIdx = 0; rIdx < state.rows.length; rIdx++) {
-        const row = state.rows[rIdx];
-        const y = rulerH + rIdx * ch;
+      for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+        const row = rows[rIdx];
+        const y = startY + rIdx * ch;
 
         if (row.isRef) {
           ctx.fillStyle = pal.refRowBg;
-          ctx.fillRect(0, y, W, ch);
+          ctx.fillRect(0, y, nSites * cw, ch);
+        } else if (rIdx % 2 === 1) {
+          ctx.fillStyle = pal.rowStripe;
+          ctx.fillRect(0, y, nSites * cw, ch);
         }
 
         for (let cIdx = 0; cIdx < nSites; cIdx++) {
@@ -235,7 +228,7 @@
           const isSameAsRef = !row.isRef && tok === refTok;
 
           let bg = null;
-          let fg = "#111827";
+          let fg = "#0f172a";
 
           if (state.colorMode === "pp" && row.pps) {
             if (isGap) {
@@ -273,64 +266,248 @@
           }
         }
 
-        // Divider below pinned reference row
         if (row.isRef) {
           ctx.strokeStyle = pal.refLine;
           ctx.lineWidth = 1.5;
           ctx.beginPath();
           ctx.moveTo(0, y + ch - 0.5);
-          ctx.lineTo(W, y + ch - 0.5);
+          ctx.lineTo(nSites * cw, y + ch - 0.5);
           ctx.stroke();
         }
       }
 
-      // Highlight selected site column
       if (state.selectedSite >= 1 && state.selectedSite <= nSites) {
         const sx = (state.selectedSite - 1) * cw;
         ctx.strokeStyle = pal.selBorder;
         ctx.lineWidth = 1.6;
-        ctx.strokeRect(sx + 0.5, 0.5, cw - 1, H - 1);
+        ctx.strokeRect(sx + 0.5, 0.5, cw - 1, totalH - 1);
       }
     }
 
-    function attachEvents() {
-      if (!els.canvas) return;
+    function drawRuler(ctx, W, rulerH, cw, pal) {
+      ctx.fillStyle = pal.rulerBg;
+      ctx.fillRect(0, 0, W, rulerH);
+      ctx.strokeStyle = pal.rulerBorder;
+      ctx.beginPath();
+      ctx.moveTo(0, rulerH - 0.5);
+      ctx.lineTo(W, rulerH - 0.5);
+      ctx.stroke();
+
+      ctx.fillStyle = pal.rulerText;
+      ctx.font = "10px Menlo, Consolas, monospace";
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "center";
+      const tickStep = cw < 10 ? 20 : 10;
+      for (let s = 1; s <= state.nSites; s++) {
+        if (s === 1 || s % tickStep === 0) {
+          ctx.fillText(String(s), (s - 0.5) * cw, rulerH / 2);
+        }
+      }
+    }
+
+    function renderAlignedMode(cw, ch, baseFont, pal) {
+      const ds = state.dataset;
+      if (!state.refRow || !state.alignedRows.length) return;
+
+      ensureAlignedTreeView();
+
+      const rulerH = 24;
+      const nSites = state.nSites;
+      const W = Math.max(200, Math.ceil(nSites * cw));
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+      // Header canvas: Ruler (24px) + Pinned Selected Ancestral Node Row (ch px)
+      const hdrH = rulerH + ch;
+      if (els.alignedHeaderCanvas) {
+        const hc = els.alignedHeaderCanvas;
+        hc.width = Math.round(W * dpr);
+        hc.height = Math.round(hdrH * dpr);
+        hc.style.width = `${W}px`;
+        hc.style.height = `${hdrH}px`;
+        const hctx = hc.getContext("2d");
+        hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        hctx.clearRect(0, 0, W, hdrH);
+        drawRuler(hctx, W, rulerH, cw, pal);
+        drawCells(hctx, [state.refRow], state.refRow, rulerH, cw, ch, baseFont, pal, hdrH);
+      }
+
+      if (els.alignedRefLabel) {
+        els.alignedRefLabel.style.height = `${ch}px`;
+        els.alignedRefLabel.style.lineHeight = `${ch}px`;
+        els.alignedRefLabel.textContent = `${state.selectedNodeId} (selected reference)`;
+      }
+
+      // Synchronized Tree SVG (exact height = alignedRows.length * ch)
+      if (state.alignedTreeView) {
+        state.alignedTreeView.setOptions({
+          mode: state.treeMode,
+          ladderize: state.treeLadderize,
+          showNodeLabels: state.treeShowLabels,
+          showBootstrap: state.treeShowBoot,
+          colorByPP: state.treeColorByPP,
+          siteMap: state.siteMap,
+          alignMode: true,
+          fixedRowH: ch,
+          showTipLabels: false,
+        });
+        state.alignedTreeView.updateData(ds, state.summaries, {
+          selectedNodeId: state.selectedNodeId,
+          siteMap: state.siteMap,
+          alignMode: true,
+          fixedRowH: ch,
+          showTipLabels: false,
+        });
+      }
+
+      // Tip labels column
+      if (els.alignedLabels) {
+        els.alignedLabels.innerHTML = state.alignedRows
+          .map(
+            (r) =>
+              `<div class="msa-row-label is-extant" style="height:${ch}px;line-height:${ch}px" data-id="${esc(r.id)}" title="${esc(r.label)}">${esc(r.label)}</div>`
+          )
+          .join("");
+        els.alignedLabels.querySelectorAll(".msa-row-label").forEach((div) => {
+          div.addEventListener("click", () => {
+            if (state.callbacks.onCompareTip) state.callbacks.onCompareTip(div.dataset.id);
+          });
+        });
+      }
+
+      // Body canvas (extant rows only, exact height = alignedRows.length * ch)
+      const bodyH = state.alignedRows.length * ch;
+      if (els.alignedCanvas) {
+        const bc = els.alignedCanvas;
+        bc.width = Math.round(W * dpr);
+        bc.height = Math.round(bodyH * dpr);
+        bc.style.width = `${W}px`;
+        bc.style.height = `${bodyH}px`;
+        const bctx = bc.getContext("2d");
+        bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        bctx.clearRect(0, 0, W, bodyH);
+        drawCells(bctx, state.alignedRows, state.refRow, 0, cw, ch, baseFont, pal, bodyH);
+      }
+    }
+
+    function renderListMode(cw, ch, baseFont, pal) {
+      if (!els.canvas || !els.labelList || !state.listRows.length) return;
+      const rulerH = 24;
+      const nSites = state.nSites;
+      const W = Math.max(200, Math.ceil(nSites * cw));
+      const H = rulerH + state.listRows.length * ch;
+
+      els.labelList.innerHTML =
+        `<div class="msa-label-ruler" style="height:${rulerH}px">Sequence (${state.listRows.length})</div>` +
+        state.listRows
+          .map((r) => {
+            const cls = [
+              "msa-row-label",
+              r.isRef ? "is-ref" : "",
+              r.isExtant ? "is-extant" : "is-anc",
+            ].filter(Boolean).join(" ");
+            return `<div class="${cls}" style="height:${ch}px;line-height:${ch}px" data-id="${esc(r.id)}" data-extant="${r.isExtant ? "1" : "0"}" title="${esc(r.label)}">${esc(r.label)}</div>`;
+          })
+          .join("");
+
+      els.labelList.querySelectorAll(".msa-row-label").forEach((div) => {
+        div.addEventListener("click", () => {
+          const id = div.dataset.id;
+          const isExt = div.dataset.extant === "1";
+          if (!isExt && state.callbacks.onSelectNode) {
+            state.callbacks.onSelectNode(id);
+          } else if (isExt && state.callbacks.onCompareTip) {
+            state.callbacks.onCompareTip(id);
+          }
+        });
+      });
+
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const canvas = els.canvas;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      canvas.style.width = `${W}px`;
+      canvas.style.height = `${H}px`;
+
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      drawRuler(ctx, W, rulerH, cw, pal);
+      drawCells(ctx, state.listRows, state.refRow, rulerH, cw, ch, baseFont, pal, H);
+    }
+
+    function render() {
+      if (!state.dataset || !state.refRow) return;
+      const hasExtant = state.dataset.extantSeqs.size > 0;
+      if (els.extantNotice) els.extantNotice.hidden = hasExtant;
+
+      const useAligned = state.layoutMode === "aligned" && hasExtant;
+      if (els.alignedShell) els.alignedShell.hidden = !useAligned;
+      if (els.listShell) els.listShell.hidden = useAligned;
+      if (els.listOnlyToggles) els.listOnlyToggles.hidden = useAligned;
+
+      const baseCell = ZOOM_CELL[state.zoomLevel] || ZOOM_CELL.normal;
+      const cw = state.alphabet === "CODON" ? baseCell.cw * 2.2 : baseCell.cw;
+      const ch = baseCell.ch;
+      const pal = getPal();
+
+      if (useAligned) {
+        renderAlignedMode(cw, ch, baseCell.font, pal);
+      } else {
+        renderListMode(cw, ch, baseCell.font, pal);
+      }
+    }
+
+    function attachCanvasEvents(canvasEl, rowsGetter, hasRuler) {
+      if (!canvasEl) return;
       const getCell = (evt) => {
-        const rect = els.canvas.getBoundingClientRect();
+        const rect = canvasEl.getBoundingClientRect();
         const x = evt.clientX - rect.left;
         const y = evt.clientY - rect.top;
         const baseCell = ZOOM_CELL[state.zoomLevel] || ZOOM_CELL.normal;
         const cw = state.alphabet === "CODON" ? baseCell.cw * 2.2 : baseCell.cw;
         const ch = baseCell.ch;
-        const rulerH = 24;
+        const rulerH = hasRuler ? 24 : 0;
         const site = Math.floor(x / cw) + 1;
         const rowIdx = Math.floor((y - rulerH) / ch);
         return { site, rowIdx };
       };
 
-      els.canvas.addEventListener("mousemove", (evt) => {
-        if (!els.readout || !state.rows.length) return;
+      canvasEl.addEventListener("mousemove", (evt) => {
+        const rows = rowsGetter();
+        if (!els.readout || !rows.length) return;
         const { site, rowIdx } = getCell(evt);
-        if (site < 1 || site > state.nSites || rowIdx < 0 || rowIdx >= state.rows.length) {
-          els.readout.textContent = "Hover alignment cell for site and posterior probability";
+        if (site < 1 || site > state.nSites || rowIdx < 0 || rowIdx >= rows.length) {
+          els.readout.textContent = "Hover alignment cell for site and posterior probability · Click column to select site";
           return;
         }
-        const row = state.rows[rowIdx];
+        const row = rows[rowIdx];
         const tok = row.tokens[site - 1] || "-";
-        const ppTxt = row.pps ? `PP: ${row.pps[site - 1].toFixed(4)}` : "Extant sequence";
-        els.readout.innerHTML = `<strong>${row.id}</strong> · Site ${site} · <code>${tok}</code> · ${ppTxt}`;
+        const ppTxt = row.pps ? `Posterior Prob.: ${row.pps[site - 1].toFixed(4)}` : "Extant sequence";
+        els.readout.innerHTML = `<strong>${esc(row.id)}</strong> · Site ${site} · <code>${esc(tok)}</code> · ${ppTxt}`;
       });
 
-      els.canvas.addEventListener("click", (evt) => {
+      canvasEl.addEventListener("click", (evt) => {
         const { site } = getCell(evt);
         if (site >= 1 && site <= state.nSites && state.callbacks.onSelectSite) {
           state.callbacks.onSelectSite(site);
         }
       });
+    }
+
+    function attachEvents() {
+      attachCanvasEvents(els.canvas, () => state.listRows, true);
+      attachCanvasEvents(els.alignedCanvas, () => state.alignedRows, false);
+      attachCanvasEvents(els.alignedHeaderCanvas, () => (state.refRow ? [state.refRow] : []), true);
 
       if (els.scrollWrap && els.labelList) {
         els.scrollWrap.addEventListener("scroll", () => {
           els.labelList.scrollTop = els.scrollWrap.scrollTop;
+        });
+      }
+
+      if (els.alignedScroll && els.alignedHeaderScroll) {
+        els.alignedScroll.addEventListener("scroll", () => {
+          els.alignedHeaderScroll.scrollLeft = els.alignedScroll.scrollLeft;
         });
       }
     }
@@ -342,15 +519,18 @@
       update,
       render,
       setSelectedSite,
+      getLayoutMode: () => state.layoutMode,
+      setLayoutMode: (m) => { state.layoutMode = m; render(); },
       setColorMode: (m) => { state.colorMode = m; render(); },
       setZoomLevel: (z) => { state.zoomLevel = z; render(); },
       setShowAncestors: (v) => { state.showAncestors = !!v; buildRows(); render(); },
       setShowExtant: (v) => { state.showExtant = !!v; buildRows(); render(); },
       scrollToSite: (site) => {
-        if (!els.scrollWrap) return;
         const baseCell = ZOOM_CELL[state.zoomLevel] || ZOOM_CELL.normal;
         const cw = state.alphabet === "CODON" ? baseCell.cw * 2.2 : baseCell.cw;
-        els.scrollWrap.scrollLeft = Math.max(0, (site - 10) * cw);
+        const left = Math.max(0, (site - 10) * cw);
+        if (els.scrollWrap) els.scrollWrap.scrollLeft = left;
+        if (els.alignedScroll) els.alignedScroll.scrollLeft = left;
       },
     };
   }

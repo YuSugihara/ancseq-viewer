@@ -66,6 +66,7 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 html, body {
   margin: 0;
@@ -202,24 +203,69 @@ code, .mono { font-family: var(--font-mono); }
 [data-theme="light"] .icon-sun { display: none; }
 [data-theme="dark"] .icon-moon { display: none; }
 
-/* About Drawer */
-.about-drawer {
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  padding: 14px 0;
+/* About & Glossary Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
 }
-.about-drawer[hidden] { display: none; }
-.about-head {
+.modal-backdrop[hidden] { display: none; }
+.modal-dialog {
+  width: 100%;
+  max-width: 680px;
+  max-height: 86vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.3);
+}
+.modal-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 6px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  background: var(--surface);
 }
-.about-summary, .about-citation {
-  margin: 0 0 6px;
+.modal-header h2 { margin: 0; font-size: 16px; font-weight: 800; }
+.modal-body { padding: 16px 18px; }
+.modal-subhead {
+  margin: 14px 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.glossary-list {
+  margin: 0 0 14px;
+  display: grid;
+  gap: 8px;
+}
+.glossary-list dt {
+  font-weight: 700;
+  font-size: 12.5px;
+  color: var(--accent);
+}
+.glossary-list dd {
+  margin: 0;
   font-size: 12px;
   color: var(--ink-muted);
-  max-width: 980px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.about-summary, .about-citation {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  line-height: 1.5;
 }
 
 /* Main */
@@ -274,6 +320,17 @@ code, .mono { font-family: var(--font-mono); }
   color: #ffffff;
 }
 [data-theme="dark"] .btn-accent-outline:hover { color: #042f2e; }
+
+.btn-coral-outline {
+  background: var(--coral-soft);
+  border-color: color-mix(in srgb, var(--coral) 45%, var(--border));
+  color: var(--coral);
+}
+.btn-coral-outline:hover {
+  background: var(--coral);
+  border-color: var(--coral);
+  color: #ffffff;
+}
 
 .btn-sm { padding: 5px 10px; font-size: 12px; }
 .btn-xs { padding: 3px 8px; font-size: 11.5px; }
@@ -599,6 +656,12 @@ input[type="range"] { width: 92px; accent-color: var(--accent); cursor: pointer;
   gap: 16px;
   align-items: start;
 }
+.split-grid.is-full-msa {
+  grid-template-columns: minmax(0, 1fr);
+}
+.split-grid.is-full-msa .tree-pane {
+  display: none;
+}
 @media (max-width: 1120px) {
   .split-grid { grid-template-columns: 1fr; }
 }
@@ -642,14 +705,50 @@ input[type="range"] { width: 92px; accent-color: var(--accent); cursor: pointer;
   padding: 8px 14px;
   border-bottom: 1px solid var(--border);
 }
+.tree-sitemap-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 14px;
+  background: var(--coral-soft);
+  border-bottom: 1px solid color-mix(in srgb, var(--coral) 30%, var(--border));
+  font-size: 12px;
+  color: var(--coral);
+}
+.tree-sitemap-banner[hidden] { display: none; }
+.sitemap-info { font-weight: 700; }
+.sitemap-actions { display: inline-flex; align-items: center; gap: 4px; }
+.tree-hover-bar {
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-sub);
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  min-height: 29px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tree-hover-bar code {
+  color: var(--accent);
+  font-weight: 700;
+}
 .tree-stage {
   position: relative;
   overflow: auto;
-  max-height: 660px;
-  min-height: 320px;
+  max-height: 640px;
+  min-height: 300px;
   padding: 8px;
 }
 .tree-svg-host svg { display: block; }
+.site-state-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+}
 .tree-legend {
   padding: 9px 14px;
   border-top: 1px solid var(--border);
@@ -1038,6 +1137,80 @@ input[type="range"] { width: 92px; accent-color: var(--accent); cursor: pointer;
   border-radius: var(--radius-md);
   overflow: hidden;
   max-height: 540px;
+}
+.msa-container[hidden] { display: none; }
+
+/* Full-width Synchronized Tree + MSA */
+.msa-aligned-shell {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--surface);
+}
+.msa-aligned-shell[hidden] { display: none; }
+.msa-aligned-head {
+  display: flex;
+  border-bottom: 1.5px solid var(--accent);
+  background: var(--surface-sub);
+}
+.msa-aligned-left-head {
+  flex: 0 0 495px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border-right: 1px solid var(--border);
+}
+.msa-tree-mini-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  height: 24px;
+  border-bottom: 1px solid var(--border);
+}
+.msa-tree-mini-controls .seg-btn { padding: 1px 7px; font-size: 11px; }
+.msa-tree-mini-controls .select-compact { padding: 1px 6px; font-size: 11px; }
+.msa-ref-label {
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.msa-header-scroll {
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.msa-header-scroll canvas { display: block; }
+.msa-aligned-body {
+  display: flex;
+  align-items: flex-start;
+  max-height: 540px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.msa-tree-col {
+  flex: 0 0 310px;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+.msa-tree-col svg { display: block; }
+.msa-aligned-body .msa-label-col {
+  flex: 0 0 185px;
+  overflow: visible;
+}
+.msa-aligned-body .msa-scroll-wrap {
+  flex: 1 1 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+@media (max-width: 900px) {
+  .msa-aligned-left-head { flex: 0 0 350px; }
+  .msa-tree-col { flex: 0 0 210px; }
+  .msa-aligned-body .msa-label-col { flex: 0 0 140px; }
 }
 .msa-label-col {
   flex: 0 0 185px;

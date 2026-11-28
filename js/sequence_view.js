@@ -126,12 +126,12 @@
       if (els.kpiHost) {
         els.kpiHost.innerHTML = `
           <div class="kpi-card">
-            <span class="kpi-lbl">ML Mean PP</span>
+            <span class="kpi-lbl">ML Mean Posterior Prob.</span>
             <strong class="kpi-val mono">${altResult.mlMeanPP.toFixed(4)}</strong>
             <span class="kpi-sub">${altResult.ungappedLength} non-gap positions</span>
           </div>
           <div class="kpi-card">
-            <span class="kpi-lbl">AltAll Mean PP</span>
+            <span class="kpi-lbl">AltAll Mean Posterior Prob.</span>
             <strong class="kpi-val mono">${altResult.altMeanPP.toFixed(4)}</strong>
             <span class="kpi-sub">2nd-best state ≥ ${state.altAllThreshold.toFixed(2)}</span>
           </div>

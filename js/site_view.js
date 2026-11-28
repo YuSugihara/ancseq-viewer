@@ -57,6 +57,7 @@
       minProb: 0.05,
       minGapProb: 0.50,
       alphabet: "AA",
+      mapSiteOnTree: false,
       xAxisMode: "alignment",
       zoom: 1.0,
       tableFilter: "ambiguous",
@@ -71,7 +72,7 @@
       state.callbacks = cbs || {};
     }
 
-    function update({ dataset, analysis, selectedNodeId, selectedSite, minProb, minGapProb, alphabet }) {
+    function update({ dataset, analysis, selectedNodeId, selectedSite, minProb, minGapProb, alphabet, mapSiteOnTree }) {
       state.dataset = dataset;
       state.analysis = analysis;
       state.selectedNodeId = selectedNodeId;
@@ -79,6 +80,7 @@
       state.minProb = minProb;
       state.minGapProb = minGapProb;
       state.alphabet = alphabet;
+      if (mapSiteOnTree !== undefined) state.mapSiteOnTree = !!mapSiteOnTree;
       renderAll();
     }
 
@@ -107,9 +109,9 @@
           <span class="kpi-sub">${node ? `${node.leafCount} descendant tips` : ""}${esc(bootTxt)} ${sparseBadge}</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-lbl">Mean PP (non-gap)</span>
+          <span class="kpi-lbl">Mean Posterior Prob.</span>
           <strong class="kpi-val mono" style="color:${GeneticCode.confidenceColor(s.meanPP)}">${s.meanPP.toFixed(4)}</strong>
-          <span class="kpi-sub">${(s.fracGe80 * 100).toFixed(1)}% ≥ 0.80 · ${(s.fracGe90 * 100).toFixed(1)}% ≥ 0.90</span>
+          <span class="kpi-sub">non-gap sites · ${(s.fracGe80 * 100).toFixed(1)}% ≥ 0.80</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-lbl">Ambiguous Sites</span>
@@ -299,9 +301,10 @@
           `ML: <code>${s.mlState}</code> (${s.isGap ? `gap ${s.gapPP.toFixed(3)}` : s.mlPP.toFixed(3)})${altTxt}`;
         els.plotTooltip.hidden = false;
         const hostRect = host.getBoundingClientRect();
-        const lx = evt.clientX - hostRect.left + 12;
+        const relX = evt.clientX - hostRect.left;
+        const lx = relX > hostRect.width - 210 ? relX - 195 : relX + 12;
         const ly = evt.clientY - hostRect.top - 10;
-        els.plotTooltip.style.left = `${Math.max(8, Math.min(hostRect.width - 180, lx))}px`;
+        els.plotTooltip.style.left = `${Math.max(8, lx)}px`;
         els.plotTooltip.style.top = `${Math.max(8, ly)}px`;
       });
       hitRect.addEventListener("mouseleave", () => {
@@ -361,6 +364,10 @@
         })
         .join("");
 
+      const mapBtnLabel = state.mapSiteOnTree
+        ? `Mapped on Tree ×`
+        : `Map Site #${siteObj.site} on Tree`;
+
       host.innerHTML = `
         <div class="detail-head">
           <div class="detail-hero">
@@ -368,13 +375,14 @@
             <div>
               <h4>Site ${siteObj.site} <span class="badge-neutral">${uBadge}</span> ${ambBadge}${gapBadge}</h4>
               <div class="detail-meta">
-                ${siteObj.isGap ? `p_gap=${siteObj.gapPP.toFixed(4)}` : `PP=${siteObj.mlPP.toFixed(4)}`}
+                ${siteObj.isGap ? `Gap Prob.=${siteObj.gapPP.toFixed(4)}` : `Posterior Prob.=${siteObj.mlPP.toFixed(4)}`}
                 · Gap: <span class="mono">${siteObj.gapPP.toFixed(3)}</span>
                 · H: <span class="mono">${siteObj.entropy.toFixed(2)}</span> bits
               </div>
             </div>
           </div>
           <div class="detail-nav">
+            <button type="button" class="btn ${state.mapSiteOnTree ? "btn-primary" : "btn-accent-outline"} btn-xs" id="btn-map-site-tree" title="Color the phylogenetic tree by ancestral and extant states at this site and highlight evolutionary transitions">${mapBtnLabel}</button>
             <button type="button" class="btn btn-subtle btn-xs" id="btn-prev-ambig" title="Previous ambiguous site">← Ambig</button>
             <button type="button" class="btn btn-subtle btn-xs" id="btn-prev-site" title="Previous site">←</button>
             <button type="button" class="btn btn-subtle btn-xs" id="btn-next-site" title="Next site">→</button>
@@ -383,6 +391,10 @@
         </div>
         <div class="dist-list">${barsHtml}</div>
       `;
+
+      host.querySelector("#btn-map-site-tree")?.addEventListener("click", () => {
+        if (state.callbacks.onToggleMapSite) state.callbacks.onToggleMapSite();
+      });
 
       host.querySelector("#btn-prev-site")?.addEventListener("click", () => {
         if (state.callbacks.onSelectSite && state.selectedSite > 1) {
@@ -457,10 +469,10 @@
         { key: "site", label: "Site", num: true },
         { key: "ungapped", label: "Pos", num: true },
         { key: "mlState", label: "ML", num: false },
-        { key: "mlPP", label: "ML PP", num: true },
+        { key: "mlPP", label: "ML Prob.", num: true },
         { key: "secondState", label: "2nd", num: false },
-        { key: "secondPP", label: "2nd PP", num: true },
-        { key: "gapPP", label: "Gap", num: true },
+        { key: "secondPP", label: "2nd Prob.", num: true },
+        { key: "gapPP", label: "Gap Prob.", num: true },
         { key: "entropy", label: "H (bits)", num: true },
       ];
 

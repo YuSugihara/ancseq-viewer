@@ -22,6 +22,12 @@
     minGapProb: 0.50,
     altAllThreshold: 0.20,
     includeGaps: false,
+    mapSiteOnTree: false,
+    treeMode: "phylogram",
+    treeLadderize: "up",
+    treeShowBoot: true,
+    treeShowLabels: true,
+    treeColorByPP: true,
     activeTab: "sites", // 'sites' | 'compare' | 'sequences' | 'msa'
     treeView: null,
     siteView: null,
@@ -148,18 +154,16 @@
 
   function activateDataset(ds) {
     state.dataset = ds;
-    // Defaults from run_info.txt if present
     const cli = ds.runInfo?.cliOptions || {};
     state.minProb = Number.isFinite(cli.minProb) ? cli.minProb : 0.05;
     state.minGapProb = Number.isFinite(cli.minGapProb) ? cli.minGapProb : 0.50;
     state.alphabet = Analysis.getDefaultAlphabet(ds);
     state.selectedSite = 1;
+    state.mapSiteOnTree = false;
 
-    // Default node: root if it has probabilities, else first node
     const rootId = ds.tree.root.id;
     state.selectedNodeId = ds.probs[rootId] ? rootId : ds.nodeNames[0];
 
-    // Default comparison: root -> first internal child (or first leaf)
     const rootNode = ds.tree.byId.get(state.selectedNodeId);
     let defaultChild = null;
     if (rootNode && rootNode.children.length > 0) {
@@ -179,6 +183,7 @@
     }
 
     syncControlsUI();
+    syncMsaLayoutClass();
     renderAllViews();
   }
 
@@ -202,7 +207,6 @@
     if (!f.extantFasta) badges.push(`<span class="meta-badge is-warn">No input FASTA</span>`);
     $("run-badges").innerHTML = badges.join("");
 
-    // Run info details
     const infoLines = [];
     if (ds.runInfo?.ancseqVersion) infoLines.push(`ancseq ${ds.runInfo.ancseqVersion}`);
     if (ds.runInfo?.iqtreeVersion) infoLines.push(ds.runInfo.iqtreeVersion);
@@ -214,7 +218,6 @@
       cmdBox.textContent = infoLines.join(" · ");
     }
 
-    // Alphabet segmented control
     const avail = Analysis.getAvailableAlphabets(ds);
     const alphaLabels = { AA: "Amino Acid", CODON: "Codon", DNA: "Nucleotide" };
     const seg = $("alphabet-segmented");
@@ -228,7 +231,6 @@
       btn.addEventListener("click", () => {
         const nextAlpha = btn.dataset.alpha;
         if (nextAlpha === state.alphabet) return;
-        // Convert selectedSite approximately when switching between DNA <-> CODON/AA
         if (state.alphabet === "DNA" && (nextAlpha === "CODON" || nextAlpha === "AA")) {
           state.selectedSite = Math.max(1, Math.ceil(state.selectedSite / 3));
         } else if ((state.alphabet === "CODON" || state.alphabet === "AA") && nextAlpha === "DNA") {
@@ -244,6 +246,41 @@
     $("val-min-prob").textContent = state.minProb.toFixed(2);
     $("slider-min-gap").value = state.minGapProb.toFixed(2);
     $("val-min-gap").textContent = state.minGapProb.toFixed(2);
+  }
+
+  function syncSiteMapUI(siteMap) {
+    const chkTree = $("chk-tree-sitemap");
+    const chkMsa = $("msa-chk-mapsite");
+    if (chkTree) chkTree.checked = state.mapSiteOnTree;
+    if (chkMsa) chkMsa.checked = state.mapSiteOnTree;
+
+    const banner = $("tree-sitemap-banner");
+    const info = $("tree-sitemap-info");
+    if (banner && info) {
+      banner.hidden = !state.mapSiteOnTree || !siteMap;
+      if (siteMap) {
+        info.textContent = `Mapping Site #${siteMap.site} (${siteMap.alphabet}) · ${siteMap.mutationCount} transition${siteMap.mutationCount === 1 ? "" : "s"}`;
+      }
+    }
+  }
+
+  function computeCurrentSiteMap() {
+    if (!state.dataset || !state.mapSiteOnTree) return null;
+    return Analysis.mapSiteAcrossTree(state.dataset, state.selectedSite, {
+      minProb: state.minProb,
+      minGapProb: state.minGapProb,
+      alphabet: state.alphabet,
+    });
+  }
+
+  function syncMsaLayoutClass() {
+    const useFull =
+      state.activeTab === "msa" &&
+      state.msaView &&
+      state.msaView.getLayoutMode() === "aligned" &&
+      state.dataset &&
+      state.dataset.extantSeqs.size > 0;
+    $("split-grid")?.classList.toggle("is-full-msa", !!useFull);
   }
 
   function renderAllViews() {
@@ -266,10 +303,14 @@
       state.selectedSite = nodeAnalysis.sites.length;
     }
 
+    const siteMap = computeCurrentSiteMap();
+    syncSiteMapUI(siteMap);
+
     state.treeView.updateData(ds, summaries, {
       selectedNodeId: state.selectedNodeId,
       compareAncId: state.compareAncId,
       compareDescId: state.compareDescId,
+      siteMap,
     });
 
     state.siteView.update({
@@ -280,6 +321,7 @@
       minProb: state.minProb,
       minGapProb: state.minGapProb,
       alphabet: state.alphabet,
+      mapSiteOnTree: state.mapSiteOnTree,
     });
 
     state.compareView.update({
@@ -304,11 +346,18 @@
 
     state.msaView.update({
       dataset: ds,
+      summaries,
       selectedNodeId: state.selectedNodeId,
       selectedSite: state.selectedSite,
       minProb: state.minProb,
       minGapProb: state.minGapProb,
       alphabet: state.alphabet,
+      siteMap,
+      treeMode: state.treeMode,
+      treeLadderize: state.treeLadderize,
+      treeShowLabels: state.treeShowLabels,
+      treeShowBoot: state.treeShowBoot,
+      treeColorByPP: state.treeColorByPP,
     });
   }
 
@@ -324,8 +373,11 @@
       pane.classList.toggle("is-active", active);
       pane.hidden = !active;
     });
+    syncMsaLayoutClass();
     if (tabName === "msa") {
-      state.msaView.setSelectedSite(state.selectedSite);
+      requestAnimationFrame(() => state.msaView.render());
+    } else {
+      requestAnimationFrame(() => state.treeView.render());
     }
   }
 
@@ -336,20 +388,41 @@
   }
 
   function selectSite(site) {
-    state.selectedSite = site;
-    state.siteView.setSelectedSite(site);
-    state.msaView.setSelectedSite(site);
+    if (!state.dataset) return;
+    const maxSites = state.alphabet === "DNA" ? state.dataset.nSites : Math.floor(state.dataset.nSites / (state.dataset.mode === "DNA" ? 3 : 1));
+    state.selectedSite = Math.max(1, Math.min(maxSites, site));
+    state.siteView.setSelectedSite(state.selectedSite);
+    if (state.mapSiteOnTree) {
+      const siteMap = computeCurrentSiteMap();
+      syncSiteMapUI(siteMap);
+      state.treeView.setOptions({ siteMap });
+      state.msaView.update({
+        dataset: state.dataset,
+        selectedNodeId: state.selectedNodeId,
+        selectedSite: state.selectedSite,
+        minProb: state.minProb,
+        minGapProb: state.minGapProb,
+        alphabet: state.alphabet,
+        siteMap,
+      });
+    } else {
+      state.msaView.setSelectedSite(state.selectedSite);
+    }
+  }
+
+  function toggleMapSite(forceValue) {
+    state.mapSiteOnTree = forceValue !== undefined ? !!forceValue : !state.mapSiteOnTree;
+    renderAllViews();
   }
 
   function jumpToSite(site) {
     state.selectedSite = site;
     switchTab("sites");
-    state.siteView.setSelectedSite(site);
-    state.msaView.setSelectedSite(site);
+    selectSite(site);
   }
 
   function initViews() {
-    state.treeView = TreeView.createTreeView($("tree-svg-host"), $("tree-legend"), $("tree-tooltip"));
+    state.treeView = TreeView.createTreeView($("tree-svg-host"), $("tree-legend"), $("tree-hover-bar"));
     state.treeView.setCallbacks({
       onSelectNode: (nodeId) => selectNode(nodeId),
       onSelectBranch: (ancId, descId) => {
@@ -377,6 +450,7 @@
     });
     state.siteView.setCallbacks({
       onSelectSite: (site) => selectSite(site),
+      onToggleMapSite: () => toggleMapSite(),
     });
 
     state.compareView = CompareView.createCompareView({
@@ -400,6 +474,16 @@
     });
 
     state.msaView = MsaView.createMsaView({
+      alignedShell: $("msa-aligned-shell"),
+      alignedHeaderScroll: $("msa-aligned-header-scroll"),
+      alignedHeaderCanvas: $("msa-aligned-header-canvas"),
+      alignedRefLabel: $("msa-aligned-ref-label"),
+      alignedTreeHost: $("msa-tree-host"),
+      alignedLabels: $("msa-aligned-labels"),
+      alignedScroll: $("msa-aligned-scroll"),
+      alignedCanvas: $("msa-aligned-canvas"),
+      listShell: $("msa-list-shell"),
+      listOnlyToggles: $("msa-list-toggles"),
       labelList: $("msa-label-list"),
       scrollWrap: $("msa-scroll-wrap"),
       canvas: $("msa-canvas"),
@@ -409,6 +493,13 @@
     state.msaView.setCallbacks({
       onSelectSite: (site) => selectSite(site),
       onSelectNode: (nodeId) => selectNode(nodeId),
+      onSelectBranch: (ancId, descId) => {
+        state.compareAncId = ancId;
+        state.compareDescId = descId;
+        if (state.dataset.probs[ancId]) state.selectedNodeId = ancId;
+        switchTab("compare");
+        renderAllViews();
+      },
       onCompareTip: (tipId) => {
         if (!state.selectedNodeId) return;
         state.compareAncId = state.selectedNodeId;
@@ -441,26 +532,47 @@
     }
   }
 
+  function openAboutModal() {
+    const modal = $("about-modal");
+    if (!modal) return;
+    modal.hidden = false;
+    $("btn-close-about")?.focus();
+  }
+
+  function closeAboutModal() {
+    const modal = $("about-modal");
+    if (!modal) return;
+    modal.hidden = true;
+  }
+
+  function syncTreeModeButtons(mode) {
+    state.treeMode = mode;
+    for (const segId of ["tree-mode-seg", "msa-tree-mode-seg"]) {
+      $(segId)?.querySelectorAll("button[data-mode]").forEach((b) => {
+        b.classList.toggle("is-active", b.dataset.mode === mode);
+      });
+    }
+    if ($("tree-ladderize")) $("tree-ladderize").value = state.treeLadderize;
+    if ($("msa-tree-ladderize")) $("msa-tree-ladderize").value = state.treeLadderize;
+  }
+
   function bindEvents() {
-    // Theme toggle
     $("btn-toggle-theme")?.addEventListener("click", toggleTheme);
 
-    // About drawer
-    $("btn-toggle-about")?.addEventListener("click", () => {
-      const drawer = $("about-drawer");
-      const open = drawer.hidden;
-      drawer.hidden = !open;
-      $("btn-toggle-about").setAttribute("aria-expanded", open ? "true" : "false");
-    });
-    $("btn-close-about")?.addEventListener("click", () => {
-      $("about-drawer").hidden = true;
-      $("btn-toggle-about").setAttribute("aria-expanded", "false");
+    // About Modal
+    $("btn-toggle-about")?.addEventListener("click", openAboutModal);
+    $("btn-close-about")?.addEventListener("click", closeAboutModal);
+    $("about-modal")?.addEventListener("click", (e) => {
+      if (e.target === $("about-modal")) closeAboutModal();
     });
 
-    // Load another dataset toggle
+    // Load another dataset toggle (scroll to top so loader is always visible)
     $("btn-load-other")?.addEventListener("click", () => {
       const lp = $("loader-panel");
       lp.hidden = !lp.hidden;
+      if (!lp.hidden) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     });
 
     // Export standalone HTML
@@ -553,15 +665,33 @@
     $("tree-search")?.addEventListener("input", (e) => state.treeView.setOptions({ searchQuery: e.target.value }));
     $("tree-mode-seg")?.querySelectorAll("button[data-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        $("tree-mode-seg").querySelectorAll("button").forEach((b) => b.classList.remove("is-active"));
-        btn.classList.add("is-active");
-        state.treeView.setOptions({ mode: btn.dataset.mode });
+        syncTreeModeButtons(btn.dataset.mode);
+        state.treeView.setOptions({ mode: state.treeMode });
+        if (state.activeTab === "msa") renderAllViews();
       });
     });
-    $("tree-ladderize")?.addEventListener("change", (e) => state.treeView.setOptions({ ladderize: e.target.value }));
-    $("chk-tree-boot")?.addEventListener("change", (e) => state.treeView.setOptions({ showBootstrap: e.target.checked }));
-    $("chk-tree-labels")?.addEventListener("change", (e) => state.treeView.setOptions({ showNodeLabels: e.target.checked }));
-    $("chk-tree-pp")?.addEventListener("change", (e) => state.treeView.setOptions({ colorByPP: e.target.checked }));
+    $("tree-ladderize")?.addEventListener("change", (e) => {
+      state.treeLadderize = e.target.value;
+      syncTreeModeButtons(state.treeMode);
+      state.treeView.setOptions({ ladderize: state.treeLadderize });
+      if (state.activeTab === "msa") renderAllViews();
+    });
+    $("chk-tree-boot")?.addEventListener("change", (e) => {
+      state.treeShowBoot = e.target.checked;
+      state.treeView.setOptions({ showBootstrap: state.treeShowBoot });
+    });
+    $("chk-tree-labels")?.addEventListener("change", (e) => {
+      state.treeShowLabels = e.target.checked;
+      state.treeView.setOptions({ showNodeLabels: state.treeShowLabels });
+    });
+    $("chk-tree-pp")?.addEventListener("change", (e) => {
+      state.treeColorByPP = e.target.checked;
+      state.treeView.setOptions({ colorByPP: state.treeColorByPP });
+    });
+    $("chk-tree-sitemap")?.addEventListener("change", (e) => toggleMapSite(e.target.checked));
+    $("btn-sitemap-off")?.addEventListener("click", () => toggleMapSite(false));
+    $("btn-sitemap-prev")?.addEventListener("click", () => selectSite(Math.max(1, state.selectedSite - 1)));
+    $("btn-sitemap-next")?.addEventListener("click", () => selectSite(state.selectedSite + 1));
 
     let treeZoom = 1.0;
     $("tree-zoom-in")?.addEventListener("click", () => {
@@ -700,6 +830,15 @@
     });
 
     // MSA tab controls
+    $("msa-layout-seg")?.querySelectorAll("button[data-msalayout]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $("msa-layout-seg").querySelectorAll("button").forEach((b) => b.classList.remove("is-active"));
+        btn.classList.add("is-active");
+        state.msaView.setLayoutMode(btn.dataset.msalayout);
+        syncMsaLayoutClass();
+        requestAnimationFrame(() => state.msaView.render());
+      });
+    });
     $("msa-color-seg")?.querySelectorAll("button[data-msacolor]").forEach((btn) => {
       btn.addEventListener("click", () => {
         $("msa-color-seg").querySelectorAll("button").forEach((b) => b.classList.remove("is-active"));
@@ -714,6 +853,18 @@
         state.msaView.setZoomLevel(btn.dataset.msazoom);
       });
     });
+    $("msa-tree-mode-seg")?.querySelectorAll("button[data-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        syncTreeModeButtons(btn.dataset.mode);
+        renderAllViews();
+      });
+    });
+    $("msa-tree-ladderize")?.addEventListener("change", (e) => {
+      state.treeLadderize = e.target.value;
+      syncTreeModeButtons(state.treeMode);
+      renderAllViews();
+    });
+    $("msa-chk-mapsite")?.addEventListener("change", (e) => toggleMapSite(e.target.checked));
     $("msa-chk-anc")?.addEventListener("change", (e) => state.msaView.setShowAncestors(e.target.checked));
     $("msa-chk-extant")?.addEventListener("change", (e) => state.msaView.setShowExtant(e.target.checked));
     $("msa-goto-btn")?.addEventListener("click", () => {
@@ -724,8 +875,12 @@
       }
     });
 
-    // Keyboard site navigation when not typing in an input
+    // Keyboard shortcuts (Escape closes About modal; Left/Right navigate sites)
     document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && $("about-modal") && !$("about-modal").hidden) {
+        closeAboutModal();
+        return;
+      }
       if (!state.dataset || e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
       if (e.key === "ArrowLeft") {
         selectSite(Math.max(1, state.selectedSite - 1));
@@ -734,7 +889,6 @@
       }
     });
 
-    // Refit tree & site plot cleanly on viewport resize
     let resizeTimer = null;
     window.addEventListener("resize", () => {
       if (!state.dataset) return;
@@ -742,6 +896,7 @@
       resizeTimer = setTimeout(() => {
         state.treeView.render();
         state.siteView.render();
+        state.msaView.render();
       }, 140);
     });
   }

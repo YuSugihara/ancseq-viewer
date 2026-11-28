@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>ancseq-viewer — Ancestral Sequence Reconstruction Workbench</title>
-  <meta name="description" content="Client-side interactive workbench for ancseq ancestral sequence reconstruction outputs: phylogenetic tree, site-wise posterior probabilities, branch mutations, AltAll sequence design, and MSA explorer.">
+  <meta name="description" content="Client-side interactive workbench for ancseq ancestral sequence reconstruction outputs: phylogenetic tree, site-wise posterior probabilities, site mutation mapping, branch mutations, AltAll sequence design, and aligned Tree + MSA explorer.">
   <meta name="theme-color" content="#0f766e">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="css/style.css">
@@ -48,28 +48,50 @@
           <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
           <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
         </button>
-        <button type="button" class="nav-link-btn" id="btn-toggle-about" aria-expanded="false" aria-controls="about-drawer">About</button>
+        <button type="button" class="nav-link-btn" id="btn-toggle-about" aria-haspopup="dialog" aria-controls="about-modal">About</button>
         <a class="nav-link" href="https://github.com/YuSugihara/ancseq" target="_blank" rel="noopener">GitHub ↗</a>
         <a class="nav-link" href="https://colab.research.google.com/github/YuSugihara/ancseq/blob/main/ancseq_colab.ipynb" target="_blank" rel="noopener">Colab ↗</a>
       </nav>
     </div>
   </header>
 
-  <section class="about-drawer" id="about-drawer" hidden aria-label="About ancseq-viewer">
-    <div class="container about-inner">
-      <div class="about-head">
-        <strong>Privacy &amp; Architecture — 100% Client-Side Processing</strong>
+  <!-- About & Glossary Modal -->
+  <div class="modal-backdrop" id="about-modal" hidden role="dialog" aria-modal="true" aria-labelledby="about-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="about-modal-title">About ancseq-viewer &amp; Glossary</h2>
         <button type="button" class="btn btn-subtle btn-xs" id="btn-close-about">Close</button>
       </div>
-      <p class="about-summary">
-        <strong>ancseq-viewer</strong> parses and analyzes your <code>ancseq</code> outputs entirely inside your browser using JavaScript and <code>fflate</code>. No sequences, trees, or probability tables are ever transmitted to a server. Drop a local <code>OUT_DIR</code> folder, a Google Colab <code>ancseq_results.zip</code> archive, or individual files from <code>30_result/</code>.
-      </p>
-      <p class="about-citation">
-        <strong>Citation:</strong> Sugihara Y, Kourelis J, Contreras MP, Pai H, Harant A, Selvaraj M, Toghani A, Martínez-Anaya C*, Kamoun S* (2025)
-        <em>Helper NLR immune protein NRC3 evolved to evade inhibition by a cyst nematode virulence effector</em>. PLOS Genetics 21(4): e1011653.
-      </p>
+      <div class="modal-body">
+        <p class="about-summary">
+          <strong>ancseq-viewer</strong> runs 100% locally in your web browser using JavaScript and <code>fflate</code>. No sequences, trees, or probability tables ever leave your computer. Drop a local <code>OUT_DIR</code> folder, a Google Colab <code>ancseq_results.zip</code> archive, or individual files from <code>30_result/</code>.
+        </p>
+
+        <h3 class="modal-subhead">Quick Glossary</h3>
+        <dl class="glossary-list">
+          <dt>Posterior Probability (PP / Prob.)</dt>
+          <dd>Empirical Bayes probability (0.0–1.0) estimated by IQ-TREE for an ancestral state at a given alignment site and internal node. Higher values indicate greater reconstruction confidence; <strong>Node Mean Posterior Prob.</strong> is the average across all non-gap sites.</dd>
+
+          <dt>min-prob &amp; Ambiguous Sites</dt>
+          <dd>Sites where the second-most-probable alternative state has posterior probability ≥ <code>min-prob</code> (default <code>0.05</code>) are flagged as ambiguous.</dd>
+
+          <dt>min-gap-prob</dt>
+          <dd>Sites where the inferred gap probability from binary indel reconstruction exceeds <code>min-gap-prob</code> (default <code>0.50</code>) are reconstructed as gaps.</dd>
+
+          <dt>AltAll Sequence</dt>
+          <dd>An experimental robustness control sequence replacing the ML state with the second-best candidate state whenever its posterior probability meets the AltAll threshold (typically <code>0.20</code>).</dd>
+
+          <dt>Site Mutation Mapping</dt>
+          <dd>Maps ancestral and extant states for a selected site across the entire phylogenetic tree and highlights branches where state transitions occurred.</dd>
+        </dl>
+
+        <p class="about-citation">
+          <strong>Citation:</strong> Sugihara Y, Kourelis J, Contreras MP, Pai H, Harant A, Selvaraj M, Toghani A, Martínez-Anaya C*, Kamoun S* (2025)
+          <em>Helper NLR immune protein NRC3 evolved to evade inhibition by a cyst nematode virulence effector</em>. PLOS Genetics 21(4): e1011653.
+        </p>
+      </div>
     </div>
-  </section>
+  </div>
 
   <main class="container main-content">
     <!-- Hero Loader / Dropzone -->
@@ -82,7 +104,7 @@
           </span>
           <h1>Explore Ancestral Sequence Reconstructions Interactively</h1>
           <p class="hero-sub">
-            Inspect site-wise posterior probabilities, compare substitutions &amp; INDELs across any phylogenetic branch, tune AltAll thresholds live, and export publication-grade figures or offline HTML reports.
+            Inspect site-wise posterior probabilities, map site mutations across the phylogeny, compare branches, tune AltAll thresholds live, and inspect aligned Tree + MSA views.
           </p>
         </div>
 
@@ -132,9 +154,9 @@
         </div>
 
         <div class="cap-strip">
-          <div class="cap-item"><strong>Dynamic Thresholds</strong><span>Tune <code>min-prob</code> &amp; <code>min-gap-prob</code> without re-running IQ-TREE</span></div>
-          <div class="cap-item"><strong>Branch Mutations</strong><span>Substitutions, nonsyn/syn ratios, and INDELs on any clade</span></div>
-          <div class="cap-item"><strong>AltAll Designer</strong><span>Generate alternative-state sequences &amp; copy FASTA</span></div>
+          <div class="cap-item"><strong>Site Mutation Mapping</strong><span>Visualize when each amino acid, codon, or base change arose on the tree</span></div>
+          <div class="cap-item"><strong>Tree + MSA Aligned</strong><span>Inspect phylogeny side-by-side with extant and ancestral sequences</span></div>
+          <div class="cap-item"><strong>Dynamic Thresholds</strong><span>Tune <code>min-prob</code>, <code>min-gap-prob</code> &amp; AltAll without re-running IQ-TREE</span></div>
           <div class="cap-item"><strong>Standalone HTML</strong><span>Bundle everything into one shareable offline file</span></div>
         </div>
       </div>
@@ -170,7 +192,7 @@
       </div>
 
       <!-- Split Workbench: Left Tree | Right Interactive Tabs -->
-      <div class="split-grid">
+      <div class="split-grid" id="split-grid">
         <!-- Left Pane: Phylogenetic Tree -->
         <aside class="card tree-pane" aria-label="Phylogenetic tree">
           <div class="card-header">
@@ -203,14 +225,29 @@
           </div>
 
           <div class="tree-toggles">
-            <label class="pill-toggle"><input type="checkbox" id="chk-tree-pp" checked><span>Color by Mean PP</span></label>
+            <label class="pill-toggle"><input type="checkbox" id="chk-tree-pp" checked><span>Color by Posterior Prob.</span></label>
             <label class="pill-toggle"><input type="checkbox" id="chk-tree-boot" checked><span>Bootstrap</span></label>
             <label class="pill-toggle"><input type="checkbox" id="chk-tree-labels" checked><span>Node IDs</span></label>
+            <label class="pill-toggle"><input type="checkbox" id="chk-tree-sitemap"><span>Map Selected Site</span></label>
+          </div>
+
+          <!-- Active Site Mapping Banner -->
+          <div class="tree-sitemap-banner" id="tree-sitemap-banner" hidden>
+            <span class="sitemap-info" id="tree-sitemap-info">Mapping Site #1</span>
+            <div class="sitemap-actions">
+              <button type="button" class="btn btn-subtle btn-xs" id="btn-sitemap-prev" title="Previous site">←</button>
+              <button type="button" class="btn btn-subtle btn-xs" id="btn-sitemap-next" title="Next site">→</button>
+              <button type="button" class="btn btn-coral-outline btn-xs" id="btn-sitemap-off">Turn Off ×</button>
+            </div>
+          </div>
+
+          <!-- Non-obstructing Docked Hover Readout Bar -->
+          <div class="tree-hover-bar" id="tree-hover-bar">
+            Hover a node or branch for details · Click node to inspect · Shift+Click to compare
           </div>
 
           <div class="tree-stage">
             <div class="tree-svg-host" id="tree-svg-host"></div>
-            <div class="hover-tooltip" id="tree-tooltip" hidden></div>
           </div>
           <div class="tree-legend" id="tree-legend"></div>
         </aside>
@@ -276,7 +313,7 @@
                 <div class="subpanel-bar">
                   <div class="segmented" id="site-filter-seg">
                     <button type="button" class="seg-btn is-active" data-filter="ambiguous">Ambiguous</button>
-                    <button type="button" class="seg-btn" data-filter="low">PP &lt; 0.80</button>
+                    <button type="button" class="seg-btn" data-filter="low">Prob. &lt; 0.80</button>
                     <button type="button" class="seg-btn" data-filter="gaps">Gaps</button>
                     <button type="button" class="seg-btn" data-filter="all">All</button>
                   </div>
@@ -317,7 +354,7 @@
                   <button type="button" class="seg-btn" data-cmpfilter="nonsynonymous">Nonsynonymous</button>
                   <button type="button" class="seg-btn" data-cmpfilter="synonymous">Synonymous</button>
                 </div>
-                <label class="pill-toggle"><input type="checkbox" id="cmp-highconf-chk"><span>High conf (PP ≥ 0.80)</span></label>
+                <label class="pill-toggle"><input type="checkbox" id="cmp-highconf-chk"><span>High conf (Prob. ≥ 0.80)</span></label>
               </div>
               <button type="button" class="btn btn-subtle btn-xs" id="cmp-export-tsv">Export TSV</button>
             </div>
@@ -354,7 +391,7 @@
             <div class="subpanel">
               <div class="subpanel-bar">
                 <span class="subpanel-title">ML vs. AltAll Sequence Alignment</span>
-                <span class="muted small-note">Highlighted = AltAll swaps · Dotted underline = ML PP &lt; 0.80</span>
+                <span class="muted small-note">Highlighted = AltAll swaps · Dotted underline = ML Posterior Prob. &lt; 0.80</span>
               </div>
               <div class="seq-formatted-host" id="seq-formatted-host"></div>
             </div>
@@ -364,31 +401,69 @@
           <div class="view-pane" id="pane-msa" role="tabpanel" hidden>
             <div class="msa-toolbar">
               <div class="pane-controls">
+                <div class="segmented" id="msa-layout-seg">
+                  <button type="button" class="seg-btn is-active" data-msalayout="aligned">Tree + MSA (Aligned)</button>
+                  <button type="button" class="seg-btn" data-msalayout="list">All Sequences (List)</button>
+                </div>
                 <div class="segmented" id="msa-color-seg">
                   <button type="button" class="seg-btn is-active" data-msacolor="diff">Diff vs Selected</button>
                   <button type="button" class="seg-btn" data-msacolor="chemistry">Chemistry</button>
-                  <button type="button" class="seg-btn" data-msacolor="pp">Confidence (PP)</button>
+                  <button type="button" class="seg-btn" data-msacolor="pp">Posterior Prob.</button>
                 </div>
                 <div class="segmented" id="msa-zoom-seg">
                   <button type="button" class="seg-btn" data-msazoom="compact">Compact</button>
                   <button type="button" class="seg-btn is-active" data-msazoom="normal">Normal</button>
                   <button type="button" class="seg-btn" data-msazoom="large">Large</button>
                 </div>
-                <label class="pill-toggle"><input type="checkbox" id="msa-chk-anc" checked><span>Ancestors</span></label>
-                <label class="pill-toggle"><input type="checkbox" id="msa-chk-extant" checked><span>Extant tips</span></label>
+                <span id="msa-list-toggles" class="pane-controls" hidden>
+                  <label class="pill-toggle"><input type="checkbox" id="msa-chk-anc" checked><span>Ancestors</span></label>
+                  <label class="pill-toggle"><input type="checkbox" id="msa-chk-extant" checked><span>Extant tips</span></label>
+                </span>
               </div>
               <div class="pane-controls">
+                <label class="pill-toggle"><input type="checkbox" id="msa-chk-mapsite"><span>Map Selected Site</span></label>
                 <input type="number" id="msa-goto-site" class="input-compact input-num-sm" min="1" placeholder="Site #">
                 <button type="button" class="btn btn-subtle btn-xs" id="msa-goto-btn">Go</button>
               </div>
             </div>
 
             <div class="msa-notice" id="msa-extant-notice" hidden>
-              Extant alignment FASTA (<code>00_tree/*.fasta</code>) was not included in the uploaded files — showing ancestral sequences only.
+              Extant alignment FASTA (<code>00_tree/*.fasta</code>) was not included in the uploaded files — showing ancestral sequences list view.
             </div>
-            <div class="msa-readout mono" id="msa-readout">Hover alignment cell for site and posterior probability</div>
+            <div class="msa-readout mono" id="msa-readout">Hover alignment cell for site and posterior probability · Click column to select site</div>
 
-            <div class="msa-container">
+            <!-- Synchronized Full-Width Tree + MSA Shell -->
+            <div class="msa-aligned-shell" id="msa-aligned-shell">
+              <div class="msa-aligned-head">
+                <div class="msa-aligned-left-head">
+                  <div class="msa-tree-mini-controls">
+                    <div class="segmented" id="msa-tree-mode-seg">
+                      <button type="button" class="seg-btn is-active" data-mode="phylogram">Phylogram</button>
+                      <button type="button" class="seg-btn" data-mode="cladogram">Cladogram</button>
+                    </div>
+                    <select id="msa-tree-ladderize" class="select-compact" aria-label="Ladderize aligned tree">
+                      <option value="up" selected>Up</option>
+                      <option value="down">Down</option>
+                      <option value="none">Orig</option>
+                    </select>
+                  </div>
+                  <div class="msa-ref-label mono" id="msa-aligned-ref-label">Selected reference</div>
+                </div>
+                <div class="msa-header-scroll" id="msa-aligned-header-scroll">
+                  <canvas id="msa-aligned-header-canvas"></canvas>
+                </div>
+              </div>
+              <div class="msa-aligned-body">
+                <div class="msa-tree-col" id="msa-tree-host"></div>
+                <div class="msa-label-col" id="msa-aligned-labels"></div>
+                <div class="msa-scroll-wrap" id="msa-aligned-scroll">
+                  <canvas id="msa-aligned-canvas"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <!-- List Mode Shell -->
+            <div class="msa-container" id="msa-list-shell" hidden>
               <div class="msa-label-col" id="msa-label-list"></div>
               <div class="msa-scroll-wrap" id="msa-scroll-wrap">
                 <canvas id="msa-canvas"></canvas>

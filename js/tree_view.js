@@ -1,4 +1,4 @@
-/* Theme-aware interactive SVG phylogenetic tree renderer */
+/* Theme-aware interactive SVG phylogenetic tree renderer (with Site Mutation Mapping & MSA alignment lock) */
 (function (root) {
   "use strict";
 
@@ -17,6 +17,14 @@
     return node;
   }
 
+  function esc(s) {
+    return String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
   function getThemePalette() {
     const isDark = typeof document !== "undefined" && document.documentElement.dataset.theme === "dark";
     return isDark
@@ -28,10 +36,12 @@
           tipText: "#f1f5f9",
           tipMatch: "#fb7185",
           nodeLabel: "#cbd5e1",
-          nodeLabelBg: "rgba(17, 24, 39, 0.86)",
           bootText: "#94a3b8",
           scaleText: "#94a3b8",
           nodeStroke: "#111827",
+          mutPillBg: "#4c0519",
+          mutPillStroke: "#fb7185",
+          mutPillText: "#ffe4e6",
         }
       : {
           bg: "#ffffff",
@@ -41,14 +51,16 @@
           tipText: "#0f172a",
           tipMatch: "#e11d48",
           nodeLabel: "#334155",
-          nodeLabelBg: "rgba(255, 255, 255, 0.88)",
           bootText: "#64748b",
           scaleText: "#475569",
           nodeStroke: "#ffffff",
+          mutPillBg: "#fff1f2",
+          mutPillStroke: "#e11d48",
+          mutPillText: "#9f1239",
         };
   }
 
-  function createTreeView(containerEl, legendEl, tooltipEl) {
+  function createTreeView(containerEl, legendEl, hoverBarEl) {
     const state = {
       dataset: null,
       summaries: new Map(),
@@ -62,9 +74,15 @@
       colorByPP: true,
       zoom: 1.0,
       searchQuery: "",
+      siteMap: null,
+      alignMode: false,
+      fixedRowH: 20,
+      showTipLabels: true,
       lastSvg: null,
       callbacks: {},
     };
+
+    const defaultHint = "Hover a node or branch for details · Click node to inspect · Shift+Click to compare";
 
     function setCallbacks(cbs) {
       state.callbacks = cbs || {};
@@ -76,6 +94,10 @@
       if (opts.selectedNodeId !== undefined) state.selectedNodeId = opts.selectedNodeId;
       if (opts.compareAncId !== undefined) state.compareAncId = opts.compareAncId;
       if (opts.compareDescId !== undefined) state.compareDescId = opts.compareDescId;
+      if (opts.siteMap !== undefined) state.siteMap = opts.siteMap;
+      if (opts.fixedRowH !== undefined) state.fixedRowH = opts.fixedRowH;
+      if (opts.alignMode !== undefined) state.alignMode = opts.alignMode;
+      if (opts.showTipLabels !== undefined) state.showTipLabels = opts.showTipLabels;
       render();
     }
 
@@ -84,25 +106,57 @@
       render();
     }
 
+    function setHoverBar(html) {
+      if (!hoverBarEl) return;
+      hoverBarEl.innerHTML = html || defaultHint;
+    }
+
+    function resetHoverBar() {
+      if (!hoverBarEl) return;
+      if (state.siteMap) {
+        hoverBarEl.innerHTML =
+          `<strong>Site #${state.siteMap.site} (${state.siteMap.alphabet})</strong> · ` +
+          `${state.siteMap.mutationCount} evolutionary transition${state.siteMap.mutationCount === 1 ? "" : "s"} mapped · Hover node or branch`;
+      } else {
+        hoverBarEl.textContent = defaultHint;
+      }
+    }
+
     function computeLayout(tree, outgroupId) {
       Newick.ladderize(tree, state.ladderize);
-
       const nLeaves = tree.leaves.length;
-      const rowH = Math.max(20, Math.round(26 * state.zoom));
-      const padTop = 24;
-      const padBottom = 36;
-      const padLeft = state.showNodeLabels ? 58 : 26;
 
-      let maxLabelChars = 10;
-      for (const l of tree.leaves) {
-        const dispLen = outgroupId && l.id === outgroupId ? l.id.length + 11 : l.id.length;
-        if (dispLen > maxLabelChars) maxLabelChars = dispLen;
+      let rowH, padTop, padBottom, padLeft, labelMargin, hostW, plotW, W, H;
+      if (state.alignMode) {
+        rowH = state.fixedRowH || 20;
+        padTop = rowH / 2;
+        padBottom = rowH / 2;
+        padLeft = state.showNodeLabels ? (state.siteMap ? 82 : 56) : (state.siteMap ? 38 : 20);
+        labelMargin = 16;
+        hostW = Math.max(240, containerEl.clientWidth || 300);
+        plotW = Math.max(120, hostW - padLeft - labelMargin);
+        W = padLeft + plotW + labelMargin;
+        H = nLeaves * rowH;
+      } else {
+        rowH = Math.max(20, Math.round(26 * state.zoom));
+        padTop = 24;
+        padBottom = 36;
+        padLeft = state.showNodeLabels ? (state.siteMap ? 88 : 64) : (state.siteMap ? 40 : 28);
+
+        let maxLabelChars = 10;
+        for (const l of tree.leaves) {
+          let len = outgroupId && l.id === outgroupId ? l.id.length + 11 : l.id.length;
+          if (state.siteMap) len += 5;
+          if (len > maxLabelChars) maxLabelChars = len;
+        }
+        labelMargin = state.showTipLabels
+          ? Math.min(300, Math.max(140, Math.ceil(maxLabelChars * 7.2) + 32))
+          : 16;
+        hostW = Math.max(440, containerEl.clientWidth || 540);
+        plotW = Math.max(200, Math.round((hostW - padLeft - labelMargin) * Math.max(1, state.zoom * 0.85)));
+        W = padLeft + plotW + labelMargin;
+        H = padTop + Math.max(1, nLeaves - 1) * rowH + padBottom;
       }
-      const labelMargin = Math.min(280, Math.max(135, Math.ceil(maxLabelChars * 7.2) + 28));
-      const hostW = Math.max(460, containerEl.clientWidth || 540);
-      const plotW = Math.max(210, Math.round((hostW - padLeft - labelMargin) * Math.max(1, state.zoom * 0.85)));
-      const W = padLeft + plotW + labelMargin;
-      const H = padTop + Math.max(1, nLeaves - 1) * rowH + padBottom;
 
       const displayOrder = Newick.getDisplayOrder(tree);
       const posMap = new Map();
@@ -142,26 +196,30 @@
         }
       }
 
-      return { W, H, padLeft, plotW, posMap, usePhylogram };
-    }
-
-    function showTooltip(evt, html) {
-      if (!tooltipEl) return;
-      tooltipEl.innerHTML = html;
-      tooltipEl.hidden = false;
-      const rect = containerEl.getBoundingClientRect();
-      const x = evt.clientX - rect.left + 12;
-      const y = evt.clientY - rect.top - 10;
-      tooltipEl.style.left = `${Math.max(8, Math.min(rect.width - 220, x))}px`;
-      tooltipEl.style.top = `${Math.max(8, y)}px`;
-    }
-
-    function hideTooltip() {
-      if (tooltipEl) tooltipEl.hidden = true;
+      return { W, H, padLeft, plotW, posMap, usePhylogram, rowH };
     }
 
     function renderLegend(usePhylogram, maxDist) {
       if (!legendEl) return;
+      if (state.siteMap) {
+        const sm = state.siteMap;
+        const chips = sm.uniqueStates
+          .slice(0, 12)
+          .map(
+            (st) =>
+              `<span class="site-state-chip"><i class="sw" style="background:${st.color}"></i><strong class="mono">${esc(st.state)}</strong> <span class="muted">(${st.count})</span></span>`
+          )
+          .join("");
+        legendEl.innerHTML = `
+          <div class="tree-legend-row">
+            <span class="leg-title">Site #${sm.site} (${sm.alphabet}):</span>
+            ${chips}
+            <span class="tree-scale-note"><strong>${sm.mutationCount}</strong> transition${sm.mutationCount === 1 ? "" : "s"}</span>
+          </div>
+        `;
+        return;
+      }
+
       const stops = [0.4, 0.55, 0.7, 0.85, 0.95, 1.0].map((v) => GeneticCode.confidenceColor(v));
       const grad = `linear-gradient(90deg, ${stops.join(", ")})`;
       const scaleTxt = usePhylogram && maxDist > 0
@@ -169,7 +227,7 @@
         : `<span class="tree-scale-note">Cladogram (equalized tips)</span>`;
       legendEl.innerHTML = `
         <div class="tree-legend-row">
-          <span class="leg-title">Node Mean PP:</span>
+          <span class="leg-title" title="Mean empirical Bayes posterior probability across non-gap sites">Node Mean Posterior Prob.:</span>
           <span class="pp-grad-bar" style="background:${grad}"></span>
           <span class="pp-grad-labels"><span>&lt;0.5</span><span>0.75</span><span>0.90</span><span>1.0</span></span>
           ${scaleTxt}
@@ -184,9 +242,11 @@
       const { W, H, padLeft, plotW, posMap, usePhylogram } = computeLayout(tree, outgroupId);
       const pal = getThemePalette();
       const q = (state.searchQuery || "").trim().toLowerCase();
+      const sm = state.siteMap;
 
+      // Highlighted comparison path edges (only when siteMap is OFF so mutation highlights stay distinct)
       const pathEdges = new Set();
-      if (state.compareAncId && state.compareDescId) {
+      if (!sm && state.compareAncId && state.compareDescId) {
         const pathInfo = Newick.findPathBetween(tree, state.compareAncId, state.compareDescId);
         if (pathInfo && pathInfo.nodes.length > 1) {
           for (let i = 0; i < pathInfo.nodes.length - 1; i++) {
@@ -218,21 +278,26 @@
           .tree-node-lbl { font-family: Menlo, Consolas, monospace; font-size: 9.5px; font-weight: 600; fill: ${pal.nodeLabel}; paint-order: stroke; stroke: ${pal.bg}; stroke-width: 3.5px; stroke-linejoin: round; cursor: pointer; }
           .tree-node-lbl.is-selected { fill: ${pal.accent}; font-weight: 800; }
           .tree-boot-lbl { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 9px; font-weight: 600; fill: ${pal.bootText}; paint-order: stroke; stroke: ${pal.bg}; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+          .tree-mut-rect { fill: ${pal.mutPillBg}; stroke: ${pal.mutPillStroke}; stroke-width: 1; rx: 3; }
+          .tree-mut-text { font-family: Menlo, Consolas, monospace; font-size: 9px; font-weight: 700; fill: ${pal.mutPillText}; pointer-events: none; }
           .tree-scale-text { font-family: Menlo, Consolas, monospace; font-size: 10px; fill: ${pal.scaleText}; }
         `)
       );
 
       const branchLayer = el("g", { class: "layer-branches" });
       const bootLayer = el("g", { class: "layer-boot" });
+      const mutLayer = el("g", { class: "layer-mutations" });
       const nodeLayer = el("g", { class: "layer-nodes" });
       const labelLayer = el("g", { class: "layer-labels" });
       const placedLabels = [];
+      const placedMutPills = [];
 
       for (const node of tree.nodes) {
         if (!node.parent) continue;
         const pPos = posMap.get(node.parent.id);
         const cPos = posMap.get(node.id);
-        const isPath = pathEdges.has(`${node.parent.id}->${node.id}`);
+        const mut = sm ? sm.mutations.get(node.id) : null;
+        const isPath = mut ? true : pathEdges.has(`${node.parent.id}->${node.id}`);
         const d = `M ${pPos.x.toFixed(1)} ${pPos.y.toFixed(1)} V ${cPos.y.toFixed(1)} H ${cPos.x.toFixed(1)}`;
 
         branchLayer.appendChild(
@@ -240,15 +305,22 @@
         );
 
         const hit = el("path", { d, class: "tree-branch-hit" });
-        hit.addEventListener("mouseenter", (evt) => {
-          showTooltip(
-            evt,
-            `<strong>Branch: ${node.parent.id} → ${node.id}</strong><br>` +
-              `Length: ${node.length.toFixed(5)}<br>` +
-              `<em>Click to compare this branch</em>`
-          );
+        hit.addEventListener("mouseenter", () => {
+          if (mut) {
+            const syn = mut.synStatus ? ` (${mut.synStatus})` : "";
+            setHoverBar(
+              `<strong>Site ${sm.site} Transition:</strong> ` +
+                `<code>${esc(mut.fromState)}</code> (${node.parent.id}, ${mut.fromProb.toFixed(3)}) → ` +
+                `<code>${esc(mut.toState)}</code> (${node.id}, ${mut.isExtant ? "extant" : mut.toProb.toFixed(3)})${syn}`
+            );
+          } else {
+            setHoverBar(
+              `<strong>Branch:</strong> ${esc(node.parent.id)} → ${esc(node.id)} · ` +
+                `Length: <span class="mono">${node.length.toFixed(5)}</span> · <em>Click to compare</em>`
+            );
+          }
         });
-        hit.addEventListener("mouseleave", hideTooltip);
+        hit.addEventListener("mouseleave", resetHoverBar);
         hit.addEventListener("click", (evt) => {
           evt.stopPropagation();
           if (state.callbacks.onSelectBranch) {
@@ -257,14 +329,45 @@
         });
         branchLayer.appendChild(hit);
 
-        // Place bootstrap support cleanly below the horizontal branch segment when wide enough
-        if (state.showBootstrap && !node.isLeaf && node.bootstrap) {
-          const segLen = cPos.x - pPos.x;
-          if (segLen >= 20) {
-            const bx = pPos.x + segLen * 0.48;
-            const by = cPos.y + 10.5;
-            bootLayer.appendChild(
-              el("text", { x: bx.toFixed(1), y: by.toFixed(1), "text-anchor": "middle", class: "tree-boot-lbl" }, node.bootstrap)
+        const segLen = cPos.x - pPos.x;
+
+        if (state.showBootstrap && !node.isLeaf && node.bootstrap && segLen >= 20) {
+          const bx = pPos.x + segLen * 0.48;
+          const by = cPos.y + 10.5;
+          bootLayer.appendChild(
+            el("text", { x: bx.toFixed(1), y: by.toFixed(1), "text-anchor": "middle", class: "tree-boot-lbl" }, node.bootstrap)
+          );
+        }
+
+        // Draw evolutionary transition pill on mutated branches when Site Map is active
+        if (mut) {
+          const mx = pPos.x + Math.max(10, segLen * 0.5);
+          const my = cPos.y - 8;
+          const collides = placedMutPills.some((p) => Math.abs(p.x - mx) < 38 && Math.abs(p.y - my) < 13);
+          if (!collides || segLen >= 28) {
+            placedMutPills.push({ x: mx, y: my });
+            const pillW = Math.max(26, mut.label.length * 5.8 + 8);
+            const pillH = 13;
+            mutLayer.appendChild(
+              el("rect", {
+                x: (mx - pillW / 2).toFixed(1),
+                y: (my - pillH + 3).toFixed(1),
+                width: pillW.toFixed(1),
+                height: pillH,
+                class: "tree-mut-rect",
+              })
+            );
+            mutLayer.appendChild(
+              el(
+                "text",
+                {
+                  x: mx.toFixed(1),
+                  y: my.toFixed(1),
+                  "text-anchor": "middle",
+                  class: "tree-mut-text",
+                },
+                mut.label
+              )
             );
           }
         }
@@ -276,62 +379,87 @@
           const isMatch = q && node.id.toLowerCase().includes(q);
           const isCmp = node.id === state.compareAncId || node.id === state.compareDescId;
           const isOut = outgroupId && node.id === outgroupId;
-          nodeLayer.appendChild(
-            el("circle", {
-              cx: pos.x.toFixed(1),
-              cy: pos.y.toFixed(1),
-              r: isCmp ? 3.8 : 2.6,
-              fill: isCmp ? pal.path : pal.branch,
-            })
-          );
+          const tipState = sm ? sm.nodeStates.get(node.id) : null;
+          const tipFill = tipState
+            ? tipState.isGap
+              ? "#94a3b8"
+              : GeneticCode.getResidueColor(tipState.state, sm.alphabet)
+            : isCmp
+              ? pal.path
+              : pal.branch;
 
-          const txtClass = [
-            "tree-tip-text",
-            isMatch ? "is-match" : "",
-            isCmp ? "is-compare" : "",
-          ].filter(Boolean).join(" ");
+          const tipDot = el("circle", {
+            cx: pos.x.toFixed(1),
+            cy: pos.y.toFixed(1),
+            r: tipState ? 4.4 : isCmp ? 3.8 : 2.6,
+            fill: tipFill,
+            stroke: tipState ? pal.nodeStroke : "none",
+            "stroke-width": tipState ? 1.2 : 0,
+          });
+          nodeLayer.appendChild(tipDot);
 
-          const displayTxt = isOut ? `${node.id} [outgroup]` : node.id;
-          const tipText = el(
-            "text",
-            { x: (pos.x + 7).toFixed(1), y: (pos.y + 3.5).toFixed(1), class: txtClass },
-            displayTxt
-          );
-          tipText.addEventListener("mouseenter", (evt) => {
-            showTooltip(
-              evt,
-              `<strong>Extant Tip: ${node.id}</strong><br>` +
-                `Branch length: ${node.length.toFixed(5)}<br>` +
-                `<em>Click to compare from ${state.selectedNodeId || "ancestor"}</em>`
+          if (state.showTipLabels) {
+            const txtClass = [
+              "tree-tip-text",
+              isMatch ? "is-match" : "",
+              isCmp ? "is-compare" : "",
+            ].filter(Boolean).join(" ");
+
+            const statePrefix = tipState ? `[${tipState.state}] ` : "";
+            const displayTxt = `${statePrefix}${node.id}${isOut ? " [outgroup]" : ""}`;
+            const tipText = el(
+              "text",
+              { x: (pos.x + 8).toFixed(1), y: (pos.y + 3.5).toFixed(1), class: txtClass },
+              displayTxt
             );
-          });
-          tipText.addEventListener("mouseleave", hideTooltip);
-          tipText.addEventListener("click", (evt) => {
-            evt.stopPropagation();
-            if (state.callbacks.onSelectTip) {
-              state.callbacks.onSelectTip(node.id, evt.shiftKey);
-            }
-          });
-          labelLayer.appendChild(tipText);
+            tipText.addEventListener("mouseenter", () => {
+              const stTxt = tipState ? ` · Site ${sm.site}: <code>${esc(tipState.state)}</code>` : "";
+              setHoverBar(
+                `<strong>Extant Tip:</strong> ${esc(node.id)}${stTxt} · ` +
+                  `Length: <span class="mono">${node.length.toFixed(5)}</span> · <em>Click to compare from ${esc(state.selectedNodeId || "ancestor")}</em>`
+              );
+            });
+            tipText.addEventListener("mouseleave", resetHoverBar);
+            tipText.addEventListener("click", (evt) => {
+              evt.stopPropagation();
+              if (state.callbacks.onSelectTip) {
+                state.callbacks.onSelectTip(node.id, evt.shiftKey);
+              }
+            });
+            labelLayer.appendChild(tipText);
+          }
         } else {
           const summary = state.summaries.get(node.id);
           const meanPP = summary ? summary.meanPP : null;
-          const fill = state.colorByPP && meanPP !== null
-            ? GeneticCode.confidenceColor(meanPP)
-            : pal.accent;
+          const nodeState = sm ? sm.nodeStates.get(node.id) : null;
+
+          const fill = nodeState
+            ? nodeState.isGap
+              ? "#94a3b8"
+              : GeneticCode.getResidueColor(nodeState.state, sm.alphabet)
+            : state.colorByPP && meanPP !== null
+              ? GeneticCode.confidenceColor(meanPP)
+              : pal.accent;
+
           const isSelected = node.id === state.selectedNodeId;
           const isCmp = node.id === state.compareAncId || node.id === state.compareDescId;
           const isMatch = q && node.id.toLowerCase().includes(q);
 
-          const onNodeHover = (evt) => {
+          const onNodeHover = () => {
+            if (nodeState) {
+              setHoverBar(
+                `<strong>${esc(node.id)}</strong> (${node.leafCount} tips) · ` +
+                  `Site ${sm.site}: <code>${esc(nodeState.state)}</code> (Prob. ${nodeState.prob.toFixed(4)})` +
+                  (node.bootstrap ? ` · Boot: ${esc(node.bootstrap)}` : "")
+              );
+              return;
+            }
             const ppTxt = summary ? summary.meanPP.toFixed(3) : "—";
-            const ambTxt = summary ? `${summary.ambiguousCount} ambig · ${summary.gapCount} gaps` : "No probability table";
-            const bootTxt = node.bootstrap ? `<br>Support: ${node.bootstrap}` : "";
-            showTooltip(
-              evt,
-              `<strong>${node.id}</strong> (${node.leafCount} tips)<br>` +
-                `Mean PP: ${ppTxt}<br>${ambTxt}${bootTxt}<br>` +
-                `<em>Click to inspect · Shift+Click to compare</em>`
+            const ambTxt = summary ? `${summary.ambiguousCount} ambig · ${summary.gapCount} gaps` : "No table";
+            const bootTxt = node.bootstrap ? ` · Support: ${esc(node.bootstrap)}` : "";
+            setHoverBar(
+              `<strong>${esc(node.id)}</strong> (${node.leafCount} tips) · ` +
+                `Mean Posterior Prob.: <span class="mono">${ppTxt}</span> · ${ambTxt}${bootTxt}`
             );
           };
           const onNodeClick = (evt) => {
@@ -371,22 +499,29 @@
           const circle = el("circle", {
             cx: pos.x.toFixed(1),
             cy: pos.y.toFixed(1),
-            r: isSelected ? 6.0 : 5.0,
+            r: isSelected ? 6.2 : 5.2,
             fill,
             stroke: pal.nodeStroke,
             "stroke-width": 1.6,
             style: "cursor:pointer",
           });
           circle.addEventListener("mouseenter", onNodeHover);
-          circle.addEventListener("mouseleave", hideTooltip);
+          circle.addEventListener("mouseleave", resetHoverBar);
           circle.addEventListener("click", onNodeClick);
           nodeLayer.appendChild(circle);
 
-          if (state.showNodeLabels && state.dataset.probs[node.id]) {
+          const wantLabel = (state.showNodeLabels || nodeState) && state.dataset.probs[node.id];
+          if (wantLabel) {
+            const labelTxt = state.showNodeLabels
+              ? nodeState
+                ? `${node.id} [${nodeState.state}]`
+                : node.id
+              : `[${nodeState.state}]`;
             const lx = pos.x - 7;
             const ly = pos.y - 6.5;
-            const collides = placedLabels.some((p) => Math.abs(p.x - lx) < 42 && Math.abs(p.y - ly) < 12);
-            if (!collides || isSelected) {
+            const collidesLabel = placedLabels.some((p) => Math.abs(p.x - lx) < 48 && Math.abs(p.y - ly) < 12);
+            const collidesMut = placedMutPills.some((p) => Math.abs(p.x - (lx - 18)) < 36 && Math.abs(p.y - ly) < 14);
+            if ((!collidesLabel && !collidesMut) || isSelected) {
               placedLabels.push({ x: lx, y: ly });
               const lbl = el(
                 "text",
@@ -396,10 +531,10 @@
                   "text-anchor": "end",
                   class: isSelected ? "tree-node-lbl is-selected" : "tree-node-lbl",
                 },
-                node.id
+                labelTxt
               );
               lbl.addEventListener("mouseenter", onNodeHover);
-              lbl.addEventListener("mouseleave", hideTooltip);
+              lbl.addEventListener("mouseleave", resetHoverBar);
               lbl.addEventListener("click", onNodeClick);
               labelLayer.appendChild(lbl);
             }
@@ -407,7 +542,7 @@
         }
       }
 
-      if (usePhylogram && tree.maxDist > 0) {
+      if (!state.alignMode && usePhylogram && tree.maxDist > 0) {
         const rawStep = tree.maxDist * 0.2;
         const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
         const niceUnits = [1, 2, 5, 10];
@@ -441,11 +576,13 @@
       svg.appendChild(bootLayer);
       svg.appendChild(nodeLayer);
       svg.appendChild(labelLayer);
+      svg.appendChild(mutLayer);
 
       containerEl.innerHTML = "";
       containerEl.appendChild(svg);
       state.lastSvg = svg;
       renderLegend(usePhylogram, tree.maxDist);
+      resetHoverBar();
     }
 
     return {

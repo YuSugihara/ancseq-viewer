@@ -528,6 +528,97 @@
     };
   }
 
+  function mapSiteAcrossTree(dataset, site1Based, { minProb = 0.05, minGapProb = 0.50, alphabet } = {}) {
+    if (!dataset || !dataset.tree) return null;
+    const alpha = alphabet || getDefaultAlphabet(dataset);
+    const nodeStates = new Map();
+
+    // Internal ancestral nodes
+    for (const nodeId of dataset.nodeNames) {
+      const a = analyzeNode(dataset, nodeId, { minProb, minGapProb, alphabet: alpha });
+      if (!a || site1Based < 1 || site1Based > a.sites.length) continue;
+      const s = a.sites[site1Based - 1];
+      nodeStates.set(nodeId, {
+        id: nodeId,
+        state: s.mlState,
+        prob: s.isGap ? s.gapPP : s.mlPP,
+        isGap: s.isGap,
+        isAmbiguous: s.isAmbiguous,
+        isExtant: false,
+      });
+    }
+
+    // Extant tip sequences
+    for (const leaf of dataset.tree.leaves) {
+      const extStates = getExtantAlignedStates(dataset, leaf.id, alpha);
+      if (!extStates || site1Based < 1 || site1Based > extStates.length) continue;
+      const st = extStates[site1Based - 1];
+      const isGap = st === "-" || st === "---";
+      nodeStates.set(leaf.id, {
+        id: leaf.id,
+        state: st,
+        prob: 1.0,
+        isGap,
+        isAmbiguous: false,
+        isExtant: true,
+      });
+    }
+
+    // Evolutionary transitions along branches
+    const mutations = new Map();
+    for (const node of dataset.tree.nodes) {
+      if (!node.parent) continue;
+      const pInfo = nodeStates.get(node.parent.id);
+      const cInfo = nodeStates.get(node.id);
+      if (!pInfo || !cInfo || pInfo.state === cInfo.state) continue;
+      const isIndel = pInfo.isGap || cInfo.isGap;
+      let synStatus = null;
+      if (alpha === "CODON" && !isIndel) {
+        synStatus =
+          GeneticCode.translateCodon(pInfo.state) === GeneticCode.translateCodon(cInfo.state)
+            ? "synonymous"
+            : "nonsynonymous";
+      }
+      mutations.set(node.id, {
+        parentId: node.parent.id,
+        childId: node.id,
+        fromState: pInfo.state,
+        toState: cInfo.state,
+        fromProb: pInfo.prob,
+        toProb: cInfo.prob,
+        isIndel,
+        synStatus,
+        label: `${pInfo.state}→${cInfo.state}`,
+      });
+    }
+
+    // Tally unique states for legend
+    const counts = new Map();
+    for (const info of nodeStates.values()) {
+      counts.set(info.state, (counts.get(info.state) || 0) + 1);
+    }
+    const uniqueStates = Array.from(counts.entries())
+      .map(([st, count]) => {
+        const isGap = st === "-" || st === "---";
+        return {
+          state: st,
+          count,
+          isGap,
+          color: isGap ? "#94a3b8" : GeneticCode.getResidueColor(st, alpha),
+        };
+      })
+      .sort((a, b) => b.count - a.count);
+
+    return {
+      site: site1Based,
+      alphabet: alpha,
+      nodeStates,
+      mutations,
+      uniqueStates,
+      mutationCount: mutations.size,
+    };
+  }
+
   const api = {
     AA_TRANSLATION_STATES,
     getAvailableAlphabets,
@@ -540,6 +631,7 @@
     buildAltAll,
     getSequenceSitesForEntity,
     compareNodes,
+    mapSiteAcrossTree,
   };
 
   root.AncseqViewer = root.AncseqViewer || {};
