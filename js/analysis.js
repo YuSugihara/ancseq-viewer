@@ -1,0 +1,550 @@
+/* Posterior probability analysis, dynamic codon/AA translation, AltAll builder, and branch comparison */
+(function (root) {
+  "use strict";
+
+  const isNode = typeof module !== "undefined" && module.exports;
+  const GeneticCode = isNode
+    ? require("./genetic_code.js")
+    : root.AncseqViewer.GeneticCode;
+  const Newick = isNode
+    ? require("./newick.js")
+    : root.AncseqViewer.Newick;
+
+  const AA_TRANSLATION_STATES = GeneticCode.AMINO_ACIDS.concat(["*"]);
+
+  function getAvailableAlphabets(dataset) {
+    if (!dataset) return [];
+    if (dataset.mode === "AA") return ["AA"];
+    if (dataset.mode === "CODON") return ["AA", "CODON"];
+    if (dataset.mode === "DNA") {
+      return dataset.canViewCodon ? ["AA", "CODON", "DNA"] : ["DNA"];
+    }
+    return ["AA"];
+  }
+
+  function getDefaultAlphabet(dataset) {
+    if (!dataset) return "AA";
+    if (dataset.mode === "AA") return "AA";
+    if (dataset.mode === "CODON") return "AA";
+    if (dataset.mode === "DNA") {
+      if (dataset.runInfo?.cliOptions?.stopCodonProb || !dataset.canViewCodon) {
+        return "DNA";
+      }
+      return "AA";
+    }
+    return "AA";
+  }
+
+  // Compute/cache raw probability matrix for a given (nodeId, alphabet)
+  function getNodeProbMatrix(dataset, nodeId, alphabet) {
+    const cacheKey = `mat:${nodeId}:${alphabet}`;
+    if (dataset.cache.has(cacheKey)) {
+      return dataset.cache.get(cacheKey);
+    }
+
+    const baseProbs = dataset.probs[nodeId];
+    if (!baseProbs) return null;
+
+    // Direct match to stored matrix
+    if (
+      (dataset.mode === "AA" && alphabet === "AA") ||
+      (dataset.mode === "DNA" && alphabet === "DNA") ||
+      (dataset.mode === "CODON" && alphabet === "CODON")
+    ) {
+      const res = {
+        states: dataset.states,
+        gapLabel: dataset.gapLabel,
+        nStates: dataset.nStates,
+        nSites: dataset.nSites,
+        stride: dataset.stride,
+        probs: baseProbs,
+      };
+      dataset.cache.set(cacheKey, res);
+      return res;
+    }
+
+    // DNA -> CODON using ancseq's exact formula: P(xyz) = p1[x]*p2[y]*p3[z], P(---) = (g1+g2+g3)/3
+    if (dataset.mode === "DNA" && alphabet === "CODON") {
+      // If codonProbData was loaded directly, use its matrix
+      if (dataset.codonProbData && dataset.codonProbData.probs[nodeId]) {
+        const cpd = dataset.codonProbData;
+        const res = {
+          states: cpd.states,
+          gapLabel: "---",
+          nStates: cpd.nStates,
+          nSites: cpd.nSites,
+          stride: cpd.stride,
+          probs: cpd.probs[nodeId],
+        };
+        dataset.cache.set(cacheKey, res);
+        return res;
+      }
+
+      const nCodons = Math.floor(dataset.nSites / 3);
+      const codons = GeneticCode.CODONS;
+      const nStates = codons.length; // 64
+      const stride = nStates + 1;
+      const out = new Float32Array(nCodons * stride);
+
+      // Map nucleotide column indices in dataset.states (usually A,C,G,T)
+      const nucIdx = {};
+      for (let i = 0; i < dataset.states.length; i++) {
+        nucIdx[dataset.states[i].toUpperCase()] = i;
+      }
+      const iA = nucIdx.A ?? 0;
+      const iC = nucIdx.C ?? 1;
+      const iG = nucIdx.G ?? 2;
+      const iT = nucIdx.T ?? 3;
+      const nIdx = [iA, iC, iG, iT];
+      const dnaStride = dataset.stride;
+      const dnaGapIdx = dataset.nStates;
+
+      for (let j = 0; j < nCodons; j++) {
+        const o1 = (j * 3) * dnaStride;
+        const o2 = (j * 3 + 1) * dnaStride;
+        const o3 = (j * 3 + 2) * dnaStride;
+        const outOff = j * stride;
+
+        let cIdx = 0;
+        for (let a = 0; a < 4; a++) {
+          const p1 = baseProbs[o1 + nIdx[a]];
+          for (let b = 0; b < 4; b++) {
+            const p12 = p1 * baseProbs[o2 + nIdx[b]];
+            for (let c = 0; c < 4; c++) {
+              out[outOff + cIdx] = p12 * baseProbs[o3 + nIdx[c]];
+              cIdx++;
+            }
+          }
+        }
+        out[outOff + nStates] =
+          (baseProbs[o1 + dnaGapIdx] +
+            baseProbs[o2 + dnaGapIdx] +
+            baseProbs[o3 + dnaGapIdx]) / 3;
+      }
+
+      const res = {
+        states: codons,
+        gapLabel: "---",
+        nStates,
+        nSites: nCodons,
+        stride,
+        probs: out,
+      };
+      dataset.cache.set(cacheKey, res);
+      return res;
+    }
+
+    // CODON (or DNA -> CODON) -> AA by summing synonymous codon probabilities
+    if (alphabet === "AA" && (dataset.mode === "CODON" || dataset.mode === "DNA")) {
+      const codonMat = getNodeProbMatrix(dataset, nodeId, "CODON");
+      const nSites = codonMat.nSites;
+      const aaStates = AA_TRANSLATION_STATES;
+      const aaIdxMap = new Map(aaStates.map((aa, idx) => [aa, idx]));
+      const codonToAaIdx = codonMat.states.map((cod) =>
+        aaIdxMap.get(GeneticCode.translateCodon(cod)) ?? -1
+      );
+      const nStates = aaStates.length; // 21 (20 AAs + *)
+      const stride = nStates + 1;
+      const out = new Float32Array(nSites * stride);
+
+      for (let s = 0; s < nSites; s++) {
+        const cOff = s * codonMat.stride;
+        const aOff = s * stride;
+        for (let c = 0; c < codonMat.nStates; c++) {
+          const ai = codonToAaIdx[c];
+          if (ai >= 0) {
+            out[aOff + ai] += codonMat.probs[cOff + c];
+          }
+        }
+        out[aOff + nStates] = codonMat.probs[cOff + codonMat.nStates];
+      }
+
+      const res = {
+        states: aaStates,
+        gapLabel: "-",
+        nStates,
+        nSites,
+        stride,
+        probs: out,
+      };
+      dataset.cache.set(cacheKey, res);
+      return res;
+    }
+
+    return null;
+  }
+
+  function analyzeNode(dataset, nodeId, { minProb = 0.05, minGapProb = 0.5, alphabet } = {}) {
+    const alpha = alphabet || getDefaultAlphabet(dataset);
+    const cacheKey = `node:${nodeId}:${alpha}:${minProb.toFixed(4)}:${minGapProb.toFixed(4)}`;
+    if (dataset.cache.has(cacheKey)) {
+      return dataset.cache.get(cacheKey);
+    }
+
+    const mat = getNodeProbMatrix(dataset, nodeId, alpha);
+    if (!mat) return null;
+
+    const { states, gapLabel, nStates, nSites, stride, probs } = mat;
+    const sites = new Array(nSites);
+    let ungappedPos = 0;
+    let nonGapCount = 0;
+    let sumPP = 0;
+    let countGe80 = 0;
+    let countGe90 = 0;
+    let ambiguousCount = 0;
+    let gapCount = 0;
+    const seqWithGaps = [];
+    const seqUngapped = [];
+
+    for (let i = 0; i < nSites; i++) {
+      const off = i * stride;
+      const gapPP = probs[off + nStates];
+
+      // Find top-2 states in one pass
+      let bestIdx = 0;
+      let bestPP = -1;
+      let secondIdx = -1;
+      let secondPP = -1;
+      let entropy = 0;
+
+      for (let s = 0; s < nStates; s++) {
+        const p = probs[off + s];
+        if (p > 1e-9) {
+          entropy -= p * Math.log2(p);
+        }
+        if (p > bestPP) {
+          secondPP = bestPP;
+          secondIdx = bestIdx;
+          bestPP = p;
+          bestIdx = s;
+        } else if (p > secondPP) {
+          secondPP = p;
+          secondIdx = s;
+        }
+      }
+
+      if (bestPP < 0) bestPP = 0;
+      if (secondPP < 0) secondPP = 0;
+
+      const isGap = gapPP > minGapProb;
+      const mlState = isGap ? gapLabel : states[bestIdx];
+      const secondState = secondIdx >= 0 ? states[secondIdx] : "";
+      const isAmbiguous = !isGap && secondPP >= minProb;
+
+      if (isGap) {
+        gapCount++;
+        seqWithGaps.push(gapLabel);
+      } else {
+        ungappedPos++;
+        nonGapCount++;
+        sumPP += bestPP;
+        if (bestPP >= 0.80) countGe80++;
+        if (bestPP >= 0.90) countGe90++;
+        if (isAmbiguous) ambiguousCount++;
+        seqWithGaps.push(mlState);
+        seqUngapped.push(mlState);
+      }
+
+      sites[i] = {
+        site: i + 1,
+        ungappedPos: isGap ? null : ungappedPos,
+        mlState,
+        bestState: states[bestIdx],
+        mlPP: bestPP,
+        secondState,
+        secondPP,
+        gapPP,
+        isGap,
+        isAmbiguous,
+        entropy,
+        offset: off,
+      };
+    }
+
+    const summary = {
+      nodeId,
+      alphabet: alpha,
+      nSites,
+      ungappedLength: nonGapCount,
+      gapCount,
+      ambiguousCount,
+      meanPP: nonGapCount > 0 ? sumPP / nonGapCount : 0,
+      fracGe80: nonGapCount > 0 ? countGe80 / nonGapCount : 0,
+      fracGe90: nonGapCount > 0 ? countGe90 / nonGapCount : 0,
+      countGe80,
+      countGe90,
+      seqWithGaps: alpha === "CODON" ? seqWithGaps.join("") : seqWithGaps.join(""),
+      seqUngapped: seqUngapped.join(""),
+    };
+
+    const result = { mat, sites, summary };
+    dataset.cache.set(cacheKey, result);
+    return result;
+  }
+
+  function getSiteDistribution(analysisResult, site1Based) {
+    if (!analysisResult || site1Based < 1 || site1Based > analysisResult.mat.nSites) {
+      return [];
+    }
+    const { states, gapLabel, nStates, probs } = analysisResult.mat;
+    const siteObj = analysisResult.sites[site1Based - 1];
+    const off = siteObj.offset;
+    const dist = [];
+    for (let s = 0; s < nStates; s++) {
+      const p = probs[off + s];
+      if (p > 0.00005) {
+        dist.push({ state: states[s], prob: p, isGap: false });
+      }
+    }
+    dist.sort((a, b) => b.prob - a.prob);
+    const gapP = probs[off + nStates];
+    if (gapP > 0.00005 || dist.length === 0) {
+      dist.push({ state: gapLabel, prob: gapP, isGap: true });
+    }
+    return dist;
+  }
+
+  function summarizeAllNodes(dataset, opts) {
+    const map = new Map();
+    for (const nodeId of dataset.nodeNames) {
+      const a = analyzeNode(dataset, nodeId, opts);
+      if (a) map.set(nodeId, a.summary);
+    }
+    return map;
+  }
+
+  function getExtantAlignedStates(dataset, tipId, alphabet) {
+    const raw = dataset.extantSeqs.get(tipId);
+    if (!raw) return null;
+
+    if (dataset.mode === "AA" && alphabet === "AA") {
+      return raw.split("");
+    }
+    if (dataset.mode === "DNA" && alphabet === "DNA") {
+      return raw.split("");
+    }
+    if ((dataset.mode === "DNA" || dataset.mode === "CODON") && alphabet === "CODON") {
+      const nCodons = Math.floor(raw.length / 3);
+      const out = new Array(nCodons);
+      for (let i = 0; i < nCodons; i++) {
+        out[i] = raw.slice(i * 3, i * 3 + 3);
+      }
+      return out;
+    }
+    if ((dataset.mode === "DNA" || dataset.mode === "CODON") && alphabet === "AA") {
+      const nCodons = Math.floor(raw.length / 3);
+      const out = new Array(nCodons);
+      for (let i = 0; i < nCodons; i++) {
+        const cod = raw.slice(i * 3, i * 3 + 3);
+        if (cod === "---") out[i] = "-";
+        else if (cod.includes("-") || cod.includes("N") || cod.includes("X")) out[i] = "X";
+        else out[i] = GeneticCode.translateCodon(cod);
+      }
+      return out;
+    }
+    return raw.split("");
+  }
+
+  function buildAltAll(dataset, nodeId, { altAllThreshold = 0.20, minProb = 0.05, minGapProb = 0.50, alphabet, includeGaps = false } = {}) {
+    const analysis = analyzeNode(dataset, nodeId, { minProb, minGapProb, alphabet });
+    if (!analysis) return null;
+
+    const swaps = [];
+    const mlTokens = [];
+    const altTokens = [];
+    let mlSum = 0;
+    let altSum = 0;
+    let nonGapCount = 0;
+
+    for (const s of analysis.sites) {
+      if (s.isGap) {
+        if (includeGaps) {
+          mlTokens.push(s.mlState);
+          altTokens.push(s.mlState);
+        }
+        continue;
+      }
+      nonGapCount++;
+      mlTokens.push(s.mlState);
+      mlSum += s.mlPP;
+
+      if (s.secondState && s.secondPP >= altAllThreshold) {
+        altTokens.push(s.secondState);
+        altSum += s.secondPP;
+        swaps.push({
+          site: s.site,
+          ungappedPos: s.ungappedPos,
+          mlState: s.mlState,
+          mlPP: s.mlPP,
+          altState: s.secondState,
+          altPP: s.secondPP,
+        });
+      } else {
+        altTokens.push(s.mlState);
+        altSum += s.mlPP;
+      }
+    }
+
+    return {
+      nodeId,
+      alphabet: analysis.summary.alphabet,
+      altAllThreshold,
+      includeGaps,
+      mlSeq: mlTokens.join(""),
+      altSeq: altTokens.join(""),
+      mlTokens,
+      altTokens,
+      ungappedLength: nonGapCount,
+      mlMeanPP: nonGapCount > 0 ? mlSum / nonGapCount : 0,
+      altMeanPP: nonGapCount > 0 ? altSum / nonGapCount : 0,
+      swaps,
+    };
+  }
+
+  function getSequenceSitesForEntity(dataset, entityId, { minProb = 0.05, minGapProb = 0.50, alphabet } = {}) {
+    const alpha = alphabet || getDefaultAlphabet(dataset);
+    if (dataset.probs[entityId]) {
+      const a = analyzeNode(dataset, entityId, { minProb, minGapProb, alphabet: alpha });
+      return {
+        id: entityId,
+        isExtant: false,
+        alphabet: alpha,
+        sites: a.sites,
+      };
+    }
+    const extStates = getExtantAlignedStates(dataset, entityId, alpha);
+    if (!extStates) return null;
+    let uPos = 0;
+    const gapTok = alpha === "CODON" ? "---" : "-";
+    const sites = extStates.map((st, idx) => {
+      const isGap = st === "-" || st === "---";
+      if (!isGap) uPos++;
+      return {
+        site: idx + 1,
+        ungappedPos: isGap ? null : uPos,
+        mlState: isGap ? gapTok : st,
+        mlPP: 1.0,
+        secondState: "",
+        secondPP: 0,
+        gapPP: isGap ? 1.0 : 0.0,
+        isGap,
+        isAmbiguous: false,
+      };
+    });
+    return {
+      id: entityId,
+      isExtant: true,
+      alphabet: alpha,
+      sites,
+    };
+  }
+
+  function compareNodes(dataset, ancId, descId, { minProb = 0.05, minGapProb = 0.50, alphabet } = {}) {
+    const alpha = alphabet || getDefaultAlphabet(dataset);
+    const anc = getSequenceSitesForEntity(dataset, ancId, { minProb, minGapProb, alphabet: alpha });
+    const desc = getSequenceSitesForEntity(dataset, descId, { minProb, minGapProb, alphabet: alpha });
+    if (!anc || !desc) return null;
+
+    const path = Newick.findPathBetween(dataset.tree, ancId, descId);
+    const n = Math.min(anc.sites.length, desc.sites.length);
+    const mutations = [];
+    let subCount = 0;
+    let insCount = 0;
+    let delCount = 0;
+    let nonsynCount = 0;
+    let synCount = 0;
+    let highConfCount = 0;
+
+    for (let i = 0; i < n; i++) {
+      const a = anc.sites[i];
+      const d = desc.sites[i];
+      if (a.mlState === d.mlState) continue;
+
+      let type = "substitution";
+      if (a.isGap && !d.isGap) {
+        type = "insertion";
+        insCount++;
+      } else if (!a.isGap && d.isGap) {
+        type = "deletion";
+        delCount++;
+      } else {
+        subCount++;
+      }
+
+      let ancAA = null;
+      let descAA = null;
+      let synStatus = null;
+      if (alpha === "CODON" && type === "substitution") {
+        ancAA = GeneticCode.translateCodon(a.mlState);
+        descAA = GeneticCode.translateCodon(d.mlState);
+        if (ancAA === descAA) {
+          synStatus = "synonymous";
+          synCount++;
+        } else {
+          synStatus = "nonsynonymous";
+          nonsynCount++;
+        }
+      }
+
+      const minPP = Math.min(
+        a.isGap ? a.gapPP : a.mlPP,
+        d.isGap ? d.gapPP : d.mlPP
+      );
+      if (minPP >= 0.80) highConfCount++;
+
+      mutations.push({
+        site: i + 1,
+        ancPos: a.ungappedPos,
+        descPos: d.ungappedPos,
+        ancState: a.mlState,
+        descState: d.mlState,
+        ancPP: a.isGap ? a.gapPP : a.mlPP,
+        descPP: d.isGap ? d.gapPP : d.mlPP,
+        minPP,
+        type,
+        ancAA,
+        descAA,
+        synStatus,
+      });
+    }
+
+    return {
+      ancId,
+      descId,
+      ancIsExtant: anc.isExtant,
+      descIsExtant: desc.isExtant,
+      alphabet: alpha,
+      path,
+      mutations,
+      counts: {
+        total: mutations.length,
+        substitutions: subCount,
+        insertions: insCount,
+        deletions: delCount,
+        nonsynonymous: nonsynCount,
+        synonymous: synCount,
+        highConf: highConfCount,
+      },
+    };
+  }
+
+  const api = {
+    AA_TRANSLATION_STATES,
+    getAvailableAlphabets,
+    getDefaultAlphabet,
+    getNodeProbMatrix,
+    analyzeNode,
+    getSiteDistribution,
+    summarizeAllNodes,
+    getExtantAlignedStates,
+    buildAltAll,
+    getSequenceSitesForEntity,
+    compareNodes,
+  };
+
+  root.AncseqViewer = root.AncseqViewer || {};
+  root.AncseqViewer.Analysis = api;
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+})(typeof window !== "undefined" ? window : globalThis);
