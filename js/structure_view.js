@@ -329,7 +329,7 @@
       refSeqId: "",
       refMap: null,
       mapSiteOnTree: false,
-      minProb: 0.05,
+      minProb: 0.20,
       minGapProb: 0.50,
       altAllThreshold: 0.20,
       alphabet: "AA",

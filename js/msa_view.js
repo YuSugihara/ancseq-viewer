@@ -21,7 +21,7 @@
       summaries: new Map(),
       selectedNodeId: null,
       selectedSite: 1,
-      minProb: 0.05,
+      minProb: 0.20,
       minGapProb: 0.50,
       alphabet: "AA",
       colorMode: "diff", // 'diff' | 'chemistry' | 'pp'

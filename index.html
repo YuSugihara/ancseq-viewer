@@ -74,14 +74,14 @@
           <dt>Posterior Probability (Prob.)</dt>
           <dd>Empirical Bayes probability (0.0–1.0) estimated by IQ-TREE for an ancestral state at a given alignment column and internal node. <strong>Node Mean Posterior Prob.</strong> is the average across non-gap sites.</dd>
 
-          <dt>Ambiguity threshold (min-prob)</dt>
-          <dd>Sites where the second-most-probable alternative state has posterior probability ≥ <code>min-prob</code> (default <code>0.05</code>) are flagged as ambiguous.</dd>
+          <dt>Ambiguity threshold (2nd PP)</dt>
+          <dd>Sites where the second-most-probable alternative state has posterior probability ≥ threshold (default <code>0.20</code>, following the standard ASR ambiguity / AltAll cutoff of <a href="https://doi.org/10.1093/molbev/msw223" target="_blank" rel="noopener">Eick et al., 2017</a>; adjust freely, e.g. <code>0.30</code> as in Sugihara et al., 2025) are flagged as ambiguous. Independent of <code>ancseq --min-prob</code>, which sets the reporting floor for <code>sort.tsv</code>.</dd>
 
           <dt>Gap threshold (min-gap-prob)</dt>
           <dd>Sites where the inferred gap probability from binary indel reconstruction exceeds <code>min-gap-prob</code> (default <code>0.50</code>) are reconstructed as gaps.</dd>
 
           <dt>Alternative sequence (AltAll)</dt>
-          <dd>An experimental robustness control sequence replacing the ML state with the second-best candidate state whenever its posterior probability meets the AltAll threshold (typically <code>0.20</code>).</dd>
+          <dd>An experimental robustness control sequence (<a href="https://doi.org/10.1093/molbev/msw223" target="_blank" rel="noopener">Eick et al., 2017</a>) replacing the ML state with the second-best candidate state whenever its posterior probability is ≥ the AltAll threshold (default <code>0.20</code>).</dd>
 
           <dt>Aln site vs. Seq pos</dt>
           <dd><strong>Aln site</strong> is the 1-based column index in the multiple sequence alignment (including gaps). <strong>Seq pos</strong> is the 1-based residue position in a specific sequence after removing its gaps.</dd>
@@ -197,11 +197,11 @@
           </div>
           <div class="ctrl-group ctrl-slider">
             <label for="slider-min-prob" class="ctrl-lbl">
-              Ambiguity <span class="muted">(min-prob)</span>
-              <span class="help-tip" tabindex="0" data-tip="Flag a site as ambiguous when its 2nd-best state posterior probability ≥ this threshold.">?</span>
-              <strong class="mono" id="val-min-prob">0.05</strong>
+              Ambiguity <span class="muted">(2nd PP)</span>
+              <span class="help-tip" tabindex="0" data-tip="Flag a site as ambiguous when its 2nd-best state posterior probability ≥ this threshold (default 0.20, Eick et al., 2017).">?</span>
+              <strong class="mono" id="val-min-prob">0.20</strong>
             </label>
-            <input type="range" id="slider-min-prob" min="0.01" max="0.50" step="0.01" value="0.05">
+            <input type="range" id="slider-min-prob" min="0.01" max="0.50" step="0.01" value="0.20">
           </div>
           <div class="ctrl-group ctrl-slider">
             <label for="slider-min-gap" class="ctrl-lbl">

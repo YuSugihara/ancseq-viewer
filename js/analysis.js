@@ -175,7 +175,7 @@
     return null;
   }
 
-  function analyzeNode(dataset, nodeId, { minProb = 0.05, minGapProb = 0.5, alphabet } = {}) {
+  function analyzeNode(dataset, nodeId, { minProb = 0.20, minGapProb = 0.5, alphabet } = {}) {
     const alpha = alphabet || getDefaultAlphabet(dataset);
     const cacheKey = `node:${nodeId}:${alpha}:${minProb.toFixed(4)}:${minGapProb.toFixed(4)}`;
     if (dataset.cache.has(cacheKey)) {
@@ -231,7 +231,7 @@
       const isGap = !isMissing && gapPP > minGapProb + PROB_EPS;
       const mlState = isMissing ? "X" : isGap ? gapLabel : states[bestIdx];
       const secondState = !isMissing && secondIdx >= 0 ? states[secondIdx] : "";
-      const isAmbiguous = !isMissing && !isGap && secondPP > minProb + PROB_EPS;
+      const isAmbiguous = !isMissing && !isGap && secondPP + PROB_EPS >= minProb;
 
       if (isGap) {
         gapCount++;
@@ -348,7 +348,7 @@
     return raw.split("");
   }
 
-  function buildAltAll(dataset, nodeId, { altAllThreshold = 0.20, minProb = 0.05, minGapProb = 0.50, alphabet, includeGaps = false } = {}) {
+  function buildAltAll(dataset, nodeId, { altAllThreshold = 0.20, minProb = 0.20, minGapProb = 0.50, alphabet, includeGaps = false } = {}) {
     const analysis = analyzeNode(dataset, nodeId, { minProb, minGapProb, alphabet });
     if (!analysis) return null;
 
@@ -423,7 +423,7 @@
     };
   }
 
-  function getSequenceSitesForEntity(dataset, entityId, { minProb = 0.05, minGapProb = 0.50, alphabet } = {}) {
+  function getSequenceSitesForEntity(dataset, entityId, { minProb = 0.20, minGapProb = 0.50, alphabet } = {}) {
     const alpha = alphabet || getDefaultAlphabet(dataset);
     if (dataset.probs[entityId]) {
       const a = analyzeNode(dataset, entityId, { minProb, minGapProb, alphabet: alpha });
@@ -461,7 +461,7 @@
     };
   }
 
-  function compareNodes(dataset, ancId, descId, { minProb = 0.05, minGapProb = 0.50, alphabet } = {}) {
+  function compareNodes(dataset, ancId, descId, { minProb = 0.20, minGapProb = 0.50, alphabet } = {}) {
     const alpha = alphabet || getDefaultAlphabet(dataset);
     const anc = getSequenceSitesForEntity(dataset, ancId, { minProb, minGapProb, alphabet: alpha });
     const desc = getSequenceSitesForEntity(dataset, descId, { minProb, minGapProb, alphabet: alpha });
@@ -567,7 +567,7 @@
     };
   }
 
-  function mapSiteAcrossTree(dataset, site1Based, { minProb = 0.05, minGapProb = 0.50, alphabet } = {}) {
+  function mapSiteAcrossTree(dataset, site1Based, { minProb = 0.20, minGapProb = 0.50, alphabet } = {}) {
     if (!dataset || !dataset.tree) return null;
     const alpha = alphabet || getDefaultAlphabet(dataset);
     const nodeStates = new Map();

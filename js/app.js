@@ -21,7 +21,7 @@
     compareDescId: null,
     comparePickStep: 0,
     alphabet: "AA",
-    minProb: 0.05,
+    minProb: 0.20,
     minGapProb: 0.50,
     altAllThreshold: 0.20,
     includeGaps: false,
@@ -214,7 +214,7 @@
     state.structureView?.clearStructure();
     state.dataset = ds;
     const cli = ds.runInfo?.cliOptions || {};
-    state.minProb = Number.isFinite(cli.minProb) ? cli.minProb : 0.05;
+    state.minProb = ds.isSparseFromSort && Number.isFinite(cli.minProb) ? Math.max(0.20, cli.minProb) : 0.20;
     state.minGapProb = Number.isFinite(cli.minGapProb) ? cli.minGapProb : 0.50;
     state.alphabet = Analysis.getDefaultAlphabet(ds);
     state.selectedSite = 1;
@@ -919,10 +919,10 @@
       renderAllViews();
     });
     $("btn-reset-thresholds")?.addEventListener("click", () => {
-      state.minProb = 0.05;
+      state.minProb = 0.20;
       state.minGapProb = 0.50;
-      $("slider-min-prob").value = "0.05";
-      $("val-min-prob").textContent = "0.05";
+      $("slider-min-prob").value = "0.20";
+      $("val-min-prob").textContent = "0.20";
       $("slider-min-gap").value = "0.50";
       $("val-min-gap").textContent = "0.50";
       renderAllViews();

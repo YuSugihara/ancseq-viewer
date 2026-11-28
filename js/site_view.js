@@ -56,7 +56,7 @@
       selectedSite: 1,
       refSeqId: "",
       refMap: null,
-      minProb: 0.05,
+      minProb: 0.20,
       minGapProb: 0.50,
       alphabet: "AA",
       mapSiteOnTree: false,
@@ -124,7 +124,7 @@
         <div class="kpi-card">
           <span class="kpi-lbl">Ambiguous Sites</span>
           <strong class="kpi-val mono">${s.ambiguousCount}</strong>
-          <span class="kpi-sub">2nd state &gt; ${state.minProb.toFixed(2)}</span>
+          <span class="kpi-sub">2nd state ≥ ${state.minProb.toFixed(2)}</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-lbl">Ungapped Length</span>
@@ -396,7 +396,7 @@
           : "";
         const condBars = charItems
           .slice(0, 8)
-          .map((it) => renderBarRow(it, state.minProb, `min-prob threshold (${state.minProb})`))
+          .map((it) => renderBarRow(it, state.minProb, `ambiguity threshold (${state.minProb.toFixed(2)})`))
           .join("");
         barsSectionHtml = `
           ${gapBox}
@@ -406,7 +406,7 @@
       } else {
         const charBars = charItems
           .slice(0, 10)
-          .map((it) => renderBarRow(it, state.minProb, `min-prob threshold (${state.minProb})`))
+          .map((it) => renderBarRow(it, state.minProb, `ambiguity threshold (${state.minProb.toFixed(2)})`))
           .join("");
         const gapFooter = gapItem && gapItem.prob >= 0.001
           ? renderBarRow(gapItem, state.minGapProb, `min-gap-prob threshold (${state.minGapProb})`)

@@ -29,7 +29,7 @@
       refSeqId: "",
       refMap: null,
       mapSiteOnTree: false,
-      minProb: 0.05,
+      minProb: 0.20,
       minGapProb: 0.50,
       altAllThreshold: 0.20,
       includeGaps: false,
@@ -260,7 +260,7 @@
             <span class="seq-banner-node-lbl">Order Sequence:</span>
             <select id="seq-node-select" class="select-compact kpi-node-select" style="width:auto" aria-label="Select ancestral node">${nodeOpts}</select>
             <span class="meta-badge">${treeNode ? `${treeNode.leafCount} tips` : ""} · ${altResult.ungappedLength} residues</span>
-            <span class="seq-banner-bridge">${analysis.summary.ambiguousCount} ambiguous (&gt; ${state.minProb.toFixed(2)}) → <strong>${altResult.swaps.length}</strong> swapped in AltAll (≥ ${state.altAllThreshold.toFixed(2)})</span>
+            <span class="seq-banner-bridge">${analysis.summary.ambiguousCount} ambiguous (≥ ${state.minProb.toFixed(2)}) → <strong>${altResult.swaps.length}</strong> swapped in AltAll (≥ ${state.altAllThreshold.toFixed(2)})</span>
             ${stopWarn}
           </div>
           <div class="seq-fasta-preview" title="ML FASTA header preview">${esc(mlHdr)}</div>
