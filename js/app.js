@@ -311,6 +311,7 @@
       compareAncId: state.compareAncId,
       compareDescId: state.compareDescId,
       siteMap,
+      activeTab: state.activeTab,
     });
 
     state.siteView.update({
@@ -329,6 +330,8 @@
       ancId: state.compareAncId,
       descId: state.compareDescId,
       selectedNodeId: state.selectedNodeId,
+      selectedSite: state.selectedSite,
+      mapSiteOnTree: state.mapSiteOnTree,
       minProb: state.minProb,
       minGapProb: state.minGapProb,
       alphabet: state.alphabet,
@@ -337,6 +340,8 @@
     state.sequenceView.update({
       dataset: ds,
       selectedNodeId: state.selectedNodeId,
+      selectedSite: state.selectedSite,
+      mapSiteOnTree: state.mapSiteOnTree,
       minProb: state.minProb,
       minGapProb: state.minGapProb,
       altAllThreshold: state.altAllThreshold,
@@ -374,6 +379,7 @@
       pane.hidden = !active;
     });
     syncMsaLayoutClass();
+    state.treeView.setOptions({ activeTab: tabName });
     if (tabName === "msa") {
       requestAnimationFrame(() => state.msaView.render());
     } else {
@@ -392,6 +398,8 @@
     const maxSites = state.alphabet === "DNA" ? state.dataset.nSites : Math.floor(state.dataset.nSites / (state.dataset.mode === "DNA" ? 3 : 1));
     state.selectedSite = Math.max(1, Math.min(maxSites, site));
     state.siteView.setSelectedSite(state.selectedSite);
+    state.compareView.setSelectedSite(state.selectedSite);
+    state.sequenceView.setSelectedSite(state.selectedSite);
     if (state.mapSiteOnTree) {
       const siteMap = computeCurrentSiteMap();
       syncSiteMapUI(siteMap);
@@ -450,6 +458,7 @@
     });
     state.siteView.setCallbacks({
       onSelectSite: (site) => selectSite(site),
+      onSelectNode: (nodeId) => selectNode(nodeId),
       onToggleMapSite: () => toggleMapSite(),
     });
 
@@ -459,18 +468,24 @@
       summaryHost: $("cmp-summary-host"),
       codonFilters: $("cmp-codon-filters"),
       tableHost: $("cmp-table-host"),
+      siteInspectorHost: $("cmp-site-inspector"),
     });
     state.compareView.setCallbacks({
-      onJumpToSite: (site) => jumpToSite(site),
+      onSelectSite: (site) => selectSite(site),
+      onToggleMapSite: () => toggleMapSite(),
+      onOpenSiteTab: (site) => jumpToSite(site),
     });
 
     state.sequenceView = SequenceView.createSequenceView({
       kpiHost: $("seq-kpi-strip"),
       swapsHost: $("seq-swaps-host"),
       seqHost: $("seq-formatted-host"),
+      siteInspectorHost: $("seq-site-inspector"),
     });
     state.sequenceView.setCallbacks({
-      onJumpToSite: (site) => jumpToSite(site),
+      onSelectSite: (site) => selectSite(site),
+      onToggleMapSite: () => toggleMapSite(),
+      onOpenSiteTab: (site) => jumpToSite(site),
     });
 
     state.msaView = MsaView.createMsaView({

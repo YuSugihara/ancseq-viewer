@@ -87,7 +87,9 @@
 
         <p class="about-citation">
           <strong>Citation:</strong> Sugihara Y, Kourelis J, Contreras MP, Pai H, Harant A, Selvaraj M, Toghani A, Martínez-Anaya C*, Kamoun S* (2025)
-          <em>Helper NLR immune protein NRC3 evolved to evade inhibition by a cyst nematode virulence effector</em>. PLOS Genetics 21(4): e1011653.
+          <a href="https://doi.org/10.1371/journal.pgen.1011653" target="_blank" rel="noopener"><em>Helper NLR immune protein NRC3 evolved to evade inhibition by a cyst nematode virulence effector</em></a>.
+          <em>PLOS Genetics</em> 21(4): e1011653.
+          <a href="https://doi.org/10.1371/journal.pgen.1011653" target="_blank" rel="noopener">doi:10.1371/journal.pgen.1011653 ↗</a>
         </p>
       </div>
     </div>
@@ -198,7 +200,7 @@
           <div class="card-header">
             <div class="pane-title-group">
               <h3>Phylogenetic Tree</h3>
-              <span class="pane-note">Click node to inspect · Click branch or Shift+Click to compare</span>
+              <span class="pane-note">Click any node to inspect · Shift+Click or Branch Compare tab to compare</span>
             </div>
             <div class="pane-controls">
               <div class="zoom-group">
@@ -265,7 +267,7 @@
             </button>
             <button type="button" role="tab" class="tab-btn" data-tab="sequences" aria-selected="false">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
-              Sequences &amp; AltAll
+              Ancestral Sequences
             </button>
             <button type="button" role="tab" class="tab-btn" data-tab="msa" aria-selected="false">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></svg>
@@ -359,21 +361,25 @@
               <button type="button" class="btn btn-subtle btn-xs" id="cmp-export-tsv">Export TSV</button>
             </div>
             <div class="table-scroll cmp-table-scroll" id="cmp-table-host"></div>
+            <div class="subpanel inline-inspector" id="cmp-site-inspector" hidden></div>
           </div>
 
-          <!-- Tab 3: Sequences & AltAll -->
+          <!-- Tab 3: Ancestral Sequences (ML & Alternative / AltAll) -->
           <div class="view-pane" id="pane-sequences" role="tabpanel" hidden>
+            <div class="seq-explain">
+              Inspect the maximum-likelihood (<strong>ML</strong>) ancestral sequence alongside its <strong>Alternative (AltAll)</strong> robustness control, which swaps ambiguous sites (2nd-best state ≥ threshold) to their second-most-likely state.
+            </div>
             <div class="seq-toolbar">
               <div class="pane-controls">
-                <label class="ctrl-lbl" for="seq-alt-slider">
-                  AltAll 2nd-state threshold <strong class="mono" id="seq-alt-val">0.20</strong>
+                <label class="ctrl-lbl" for="seq-alt-slider" title="Replace ML state with 2nd-best state when 2nd-state probability ≥ this threshold">
+                  Alternative state threshold (AltAll) <strong class="mono" id="seq-alt-val">0.20</strong>
                 </label>
                 <input type="range" id="seq-alt-slider" min="0.05" max="0.50" step="0.01" value="0.20">
                 <label class="pill-toggle"><input type="checkbox" id="seq-include-gaps"><span>Include gaps</span></label>
               </div>
               <div class="pane-controls">
-                <button type="button" class="btn btn-subtle btn-xs" id="seq-copy-ml">Copy ML</button>
-                <button type="button" class="btn btn-subtle btn-xs" id="seq-copy-alt">Copy AltAll</button>
+                <button type="button" class="btn btn-subtle btn-xs" id="seq-copy-ml">Copy ML FASTA</button>
+                <button type="button" class="btn btn-subtle btn-xs" id="seq-copy-alt">Copy AltAll FASTA</button>
                 <button type="button" class="btn btn-subtle btn-xs" id="seq-dl-pair">Download ML + AltAll</button>
                 <button type="button" class="btn btn-accent-outline btn-xs" id="seq-dl-all">All Nodes FASTA</button>
               </div>
@@ -383,7 +389,7 @@
 
             <div class="subpanel">
               <div class="subpanel-bar">
-                <span class="subpanel-title">AltAll Substituted Positions (click to inspect site)</span>
+                <span class="subpanel-title">AltAll Substituted Positions (click to inspect inline)</span>
               </div>
               <div class="swaps-host" id="seq-swaps-host"></div>
             </div>
@@ -391,10 +397,12 @@
             <div class="subpanel">
               <div class="subpanel-bar">
                 <span class="subpanel-title">ML vs. AltAll Sequence Alignment</span>
-                <span class="muted small-note">Highlighted = AltAll swaps · Dotted underline = ML Posterior Prob. &lt; 0.80</span>
+                <span class="muted small-note">Click any residue to inspect site probabilities below · Dotted underline = ML Prob. &lt; 0.80</span>
               </div>
               <div class="seq-formatted-host" id="seq-formatted-host"></div>
             </div>
+
+            <div class="subpanel inline-inspector" id="seq-site-inspector"></div>
           </div>
 
           <!-- Tab 4: MSA Viewer -->

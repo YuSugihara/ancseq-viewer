@@ -102,10 +102,14 @@
       const sparseBadge = state.dataset.isSparseFromSort
         ? `<span class="badge-warn" title="Loaded from sort.tsv only; full distribution unavailable">Sparse (.sort.tsv)</span>`
         : "";
+      const nodeOptions = state.dataset.nodeNames
+        .map((id) => `<option value="${esc(id)}" ${id === s.nodeId ? "selected" : ""}>${esc(id)}</option>`)
+        .join("");
+
       host.innerHTML = `
         <div class="kpi-card">
           <span class="kpi-lbl">Selected Node</span>
-          <strong class="kpi-val mono">${esc(s.nodeId)}</strong>
+          <select id="site-node-select" class="select-compact kpi-node-select" aria-label="Select ancestral node">${nodeOptions}</select>
           <span class="kpi-sub">${node ? `${node.leafCount} descendant tips` : ""}${esc(bootTxt)} ${sparseBadge}</span>
         </div>
         <div class="kpi-card">
@@ -124,6 +128,9 @@
           <span class="kpi-sub">${s.gapCount} inferred gaps (p_gap &gt; ${state.minGapProb.toFixed(2)})</span>
         </div>
       `;
+      host.querySelector("#site-node-select")?.addEventListener("change", (e) => {
+        if (state.callbacks.onSelectNode) state.callbacks.onSelectNode(e.target.value);
+      });
     }
 
     function renderPlot() {

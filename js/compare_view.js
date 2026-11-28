@@ -1,4 +1,4 @@
-/* Branch and node-pair comparison view (substitutions, nonsyn/syn, and INDELs) */
+/* Branch and node-pair comparison view with stay-in-tab inline mutation inspector */
 (function (root) {
   "use strict";
 
@@ -19,14 +19,17 @@
       ancId: null,
       descId: null,
       selectedNodeId: null,
+      selectedSite: null,
+      mapSiteOnTree: false,
       minProb: 0.05,
       minGapProb: 0.50,
       alphabet: "AA",
-      filterType: "all", // 'all' | 'substitution' | 'nonsynonymous' | 'synonymous' | 'indel'
+      filterType: "all",
       highConfOnly: false,
       sortCol: "site",
       sortAsc: true,
       lastComparison: null,
+      lastFilteredRows: [],
       callbacks: {},
     };
 
@@ -57,16 +60,24 @@
       els.descSelect.innerHTML = buildOptions(state.descId);
     }
 
-    function update({ dataset, ancId, descId, selectedNodeId, minProb, minGapProb, alphabet }) {
+    function update({ dataset, ancId, descId, selectedNodeId, selectedSite, mapSiteOnTree, minProb, minGapProb, alphabet }) {
       state.dataset = dataset;
       state.ancId = ancId;
       state.descId = descId;
       state.selectedNodeId = selectedNodeId;
+      if (selectedSite !== undefined) state.selectedSite = selectedSite;
+      if (mapSiteOnTree !== undefined) state.mapSiteOnTree = !!mapSiteOnTree;
       state.minProb = minProb;
       state.minGapProb = minGapProb;
       state.alphabet = alphabet;
       populateSelectors();
       render();
+    }
+
+    function setSelectedSite(site) {
+      state.selectedSite = site;
+      highlightTableRow();
+      renderSiteInspector();
     }
 
     function getFilteredMutations(cmp) {
@@ -94,11 +105,115 @@
         });
     }
 
+    function renderEntitySiteDist(entityId, isExtant, extantState, site) {
+      if (isExtant) {
+        const col = extantState === "-" || extantState === "---"
+          ? "#94a3b8"
+          : GeneticCode.getResidueColor(extantState, state.alphabet);
+        return `
+          <h5>Descendant: ${esc(entityId)} <span class="badge-neutral">Extant tip</span></h5>
+          <div class="dist-row">
+            <div class="dist-state mono">${esc(extantState)}</div>
+            <div class="dist-track"><div class="dist-fill" style="width:100%;background:${col}"></div></div>
+            <div class="dist-prob mono">1.0000 <span class="muted">(observed)</span></div>
+          </div>
+        `;
+      }
+      const analysis = Analysis.analyzeNode(state.dataset, entityId, {
+        minProb: state.minProb,
+        minGapProb: state.minGapProb,
+        alphabet: state.alphabet,
+      });
+      if (!analysis) return `<div class="muted">No probability data for ${esc(entityId)}.</div>`;
+      const dist = Analysis.getSiteDistribution(analysis, site).slice(0, 6);
+      const rowsHtml = dist
+        .map((item) => {
+          const pct = (item.prob * 100).toFixed(1);
+          const col = item.isGap ? "#94a3b8" : GeneticCode.getResidueColor(item.state, state.alphabet);
+          return `
+            <div class="dist-row">
+              <div class="dist-state mono">${esc(item.state)}</div>
+              <div class="dist-track">
+                <div class="dist-fill" style="width:${Math.max(0.5, item.prob * 100).toFixed(2)}%;background:${col}"></div>
+                <div class="dist-thresh" style="left:${(state.minProb * 100).toFixed(1)}%"></div>
+              </div>
+              <div class="dist-prob mono">${item.prob.toFixed(3)} <span class="muted">(${pct}%)</span></div>
+            </div>
+          `;
+        })
+        .join("");
+      return `<h5>${esc(entityId)} <span class="badge-neutral">Ancestor</span></h5><div class="dist-list">${rowsHtml}</div>`;
+    }
+
+    function renderSiteInspector() {
+      const host = els.siteInspectorHost;
+      if (!host) return;
+      const cmp = state.lastComparison;
+      const rows = state.lastFilteredRows;
+      if (!cmp || !rows.length) {
+        host.hidden = true;
+        return;
+      }
+
+      let mut = rows.find((m) => m.site === state.selectedSite);
+      if (!mut) mut = rows[0];
+      host.hidden = false;
+
+      const idx = rows.findIndex((m) => m.site === mut.site);
+      const mapBtnLbl = state.mapSiteOnTree ? "Mapped on Tree ×" : `Map Site #${mut.site} on Tree`;
+
+      host.innerHTML = `
+        <div class="subpanel-bar">
+          <div class="pane-controls">
+            <span class="subpanel-title">Inline Mutation Inspector · Site ${mut.site}</span>
+            <span class="badge-neutral mono">${esc(mut.ancState)} → ${esc(mut.descState)}</span>
+            <span class="muted small-note">(${idx + 1} of ${rows.length} shown changes)</span>
+          </div>
+          <div class="pane-controls">
+            <button type="button" class="btn btn-subtle btn-xs" id="cmp-prev-mut">← Prev Change</button>
+            <button type="button" class="btn btn-subtle btn-xs" id="cmp-next-mut">Next Change →</button>
+            <button type="button" class="btn ${state.mapSiteOnTree ? "btn-primary" : "btn-accent-outline"} btn-xs" id="cmp-map-site">${mapBtnLbl}</button>
+            <button type="button" class="btn btn-subtle btn-xs" id="cmp-open-site-tab" title="Switch to Site Probabilities tab">Open in Site Probabilities ↗</button>
+          </div>
+        </div>
+        <div class="inline-inspector-body">
+          <div class="cmp-dual-dist">
+            <div class="cmp-dist-col">${renderEntitySiteDist(cmp.ancId, cmp.ancIsExtant, mut.ancState, mut.site)}</div>
+            <div class="cmp-dist-col">${renderEntitySiteDist(cmp.descId, cmp.descIsExtant, mut.descState, mut.site)}</div>
+          </div>
+        </div>
+      `;
+
+      host.querySelector("#cmp-prev-mut")?.addEventListener("click", () => {
+        const prev = rows[(idx - 1 + rows.length) % rows.length];
+        if (prev && state.callbacks.onSelectSite) state.callbacks.onSelectSite(prev.site);
+      });
+      host.querySelector("#cmp-next-mut")?.addEventListener("click", () => {
+        const next = rows[(idx + 1) % rows.length];
+        if (next && state.callbacks.onSelectSite) state.callbacks.onSelectSite(next.site);
+      });
+      host.querySelector("#cmp-map-site")?.addEventListener("click", () => {
+        if (state.callbacks.onSelectSite) state.callbacks.onSelectSite(mut.site);
+        if (state.callbacks.onToggleMapSite) state.callbacks.onToggleMapSite();
+      });
+      host.querySelector("#cmp-open-site-tab")?.addEventListener("click", () => {
+        if (state.callbacks.onOpenSiteTab) state.callbacks.onOpenSiteTab(mut.site);
+      });
+    }
+
+    function highlightTableRow() {
+      if (!els.tableHost) return;
+      els.tableHost.querySelectorAll("tbody tr[data-site]").forEach((tr) => {
+        tr.classList.toggle("is-selected", parseInt(tr.dataset.site, 10) === state.selectedSite);
+      });
+    }
+
     function render() {
       if (!state.dataset) return;
       if (!state.ancId || !state.descId) {
         els.summaryHost.innerHTML = `<div class="empty-note">Select two nodes or click a branch in the tree to compare.</div>`;
         els.tableHost.innerHTML = "";
+        if (els.siteInspectorHost) els.siteInspectorHost.hidden = true;
         return;
       }
 
@@ -112,10 +227,10 @@
       if (!cmp) {
         els.summaryHost.innerHTML = `<div class="empty-note">Could not compare ${esc(state.ancId)} and ${esc(state.descId)} (tip FASTA may be missing).</div>`;
         els.tableHost.innerHTML = "";
+        if (els.siteInspectorHost) els.siteInspectorHost.hidden = true;
         return;
       }
 
-      // Update CODON-specific filter visibility
       if (els.codonFilters) {
         els.codonFilters.hidden = state.alphabet !== "CODON";
       }
@@ -142,6 +257,11 @@
       `;
 
       const rows = getFilteredMutations(cmp);
+      state.lastFilteredRows = rows;
+      if (rows.length && !rows.some((r) => r.site === state.selectedSite)) {
+        state.selectedSite = rows[0].site;
+      }
+
       const isCodon = state.alphabet === "CODON";
       const cols = [
         { key: "site", label: "Site", num: true },
@@ -167,6 +287,7 @@
           ? `<tr class="tbl-empty"><td colspan="${cols.length}">No differences match the current filter.</td></tr>`
           : rows
               .map((m) => {
+                const sel = m.site === state.selectedSite ? "is-selected" : "";
                 const badgeClass =
                   m.type === "insertion"
                     ? "tag-ins"
@@ -182,7 +303,7 @@
                   ? `<td class="mono">${m.ancAA && m.descAA ? `${esc(m.ancAA)} → ${esc(m.descAA)}` : "—"}</td>`
                   : "";
                 return `
-                  <tr data-site="${m.site}">
+                  <tr class="${sel}" data-site="${m.site}">
                     <td class="num">${m.site}</td>
                     <td class="num">${m.ancPos ?? "—"}</td>
                     <td class="num">${m.descPos ?? "—"}</td>
@@ -214,9 +335,11 @@
       els.tableHost.querySelectorAll("tbody tr[data-site]").forEach((tr) => {
         tr.addEventListener("click", () => {
           const site = parseInt(tr.dataset.site, 10);
-          if (state.callbacks.onJumpToSite) state.callbacks.onJumpToSite(site);
+          if (state.callbacks.onSelectSite) state.callbacks.onSelectSite(site);
         });
       });
+
+      renderSiteInspector();
     }
 
     function exportTsv() {
@@ -261,6 +384,7 @@
     return {
       setCallbacks,
       update,
+      setSelectedSite,
       setFilterType: (t) => { state.filterType = t; render(); },
       setHighConfOnly: (v) => { state.highConfOnly = !!v; render(); },
       exportTsv,

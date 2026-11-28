@@ -1,8 +1,9 @@
-/* ML and AltAll ancestral sequence generator view */
+/* ML and Alternative (AltAll) ancestral sequence designer with inline residue inspector */
 (function (root) {
   "use strict";
 
   const Analysis = root.AncseqViewer.Analysis;
+  const GeneticCode = root.AncseqViewer.GeneticCode;
 
   function esc(s) {
     return String(s ?? "")
@@ -24,11 +25,14 @@
     const state = {
       dataset: null,
       selectedNodeId: null,
+      selectedSite: 1,
+      mapSiteOnTree: false,
       minProb: 0.05,
       minGapProb: 0.50,
       altAllThreshold: 0.20,
       includeGaps: false,
       alphabet: "AA",
+      lastAnalysis: null,
       lastResult: null,
       callbacks: {},
     };
@@ -37,15 +41,104 @@
       state.callbacks = cbs || {};
     }
 
-    function update({ dataset, selectedNodeId, minProb, minGapProb, altAllThreshold, includeGaps, alphabet }) {
+    function update({ dataset, selectedNodeId, selectedSite, mapSiteOnTree, minProb, minGapProb, altAllThreshold, includeGaps, alphabet }) {
       state.dataset = dataset;
       state.selectedNodeId = selectedNodeId;
+      if (selectedSite !== undefined) state.selectedSite = selectedSite;
+      if (mapSiteOnTree !== undefined) state.mapSiteOnTree = !!mapSiteOnTree;
       state.minProb = minProb;
       state.minGapProb = minGapProb;
       if (altAllThreshold !== undefined) state.altAllThreshold = altAllThreshold;
       if (includeGaps !== undefined) state.includeGaps = includeGaps;
       state.alphabet = alphabet;
       render();
+    }
+
+    function setSelectedSite(site) {
+      state.selectedSite = site;
+      highlightActiveSite();
+      renderSiteInspector();
+    }
+
+    function highlightActiveSite() {
+      if (els.seqHost) {
+        els.seqHost.querySelectorAll(".seq-tok[data-site]").forEach((tok) => {
+          tok.classList.toggle("is-active-site", parseInt(tok.dataset.site, 10) === state.selectedSite);
+        });
+      }
+      if (els.swapsHost) {
+        els.swapsHost.querySelectorAll(".swap-chip[data-site]").forEach((btn) => {
+          btn.classList.toggle("is-active-site", parseInt(btn.dataset.site, 10) === state.selectedSite);
+        });
+      }
+    }
+
+    function renderSiteInspector() {
+      const host = els.siteInspectorHost;
+      if (!host || !state.lastAnalysis) return;
+      const sites = state.lastAnalysis.sites;
+      const site = Math.max(1, Math.min(sites.length, state.selectedSite || 1));
+      const siteObj = sites[site - 1];
+      if (!siteObj) return;
+
+      const dist = Analysis.getSiteDistribution(state.lastAnalysis, site).slice(0, 8);
+      const heroCol = siteObj.isGap ? "#64748b" : GeneticCode.getResidueColor(siteObj.mlState, state.alphabet);
+      const uBadge = siteObj.ungappedPos ? `Ungapped #${siteObj.ungappedPos}` : "Gap";
+      const mapBtnLbl = state.mapSiteOnTree ? "Mapped on Tree ×" : `Map Site #${site} on Tree`;
+
+      const barsHtml = dist
+        .map((item) => {
+          const pct = (item.prob * 100).toFixed(1);
+          const col = item.isGap ? "#94a3b8" : GeneticCode.getResidueColor(item.state, state.alphabet);
+          return `
+            <div class="dist-row">
+              <div class="dist-state mono">${esc(item.state)}</div>
+              <div class="dist-track">
+                <div class="dist-fill" style="width:${Math.max(0.5, item.prob * 100).toFixed(2)}%;background:${col}"></div>
+                <div class="dist-thresh" style="left:${(state.altAllThreshold * 100).toFixed(1)}%" title="AltAll threshold (${state.altAllThreshold})"></div>
+              </div>
+              <div class="dist-prob mono">${item.prob.toFixed(4)} <span class="muted">(${pct}%)</span></div>
+            </div>
+          `;
+        })
+        .join("");
+
+      host.innerHTML = `
+        <div class="subpanel-bar">
+          <div class="detail-hero">
+            <span class="hero-state-tile" style="background:${heroCol}">${esc(siteObj.mlState)}</span>
+            <div>
+              <span class="subpanel-title">Inline Residue Inspector · ${esc(state.selectedNodeId)} · Site ${site} <span class="badge-neutral">${uBadge}</span></span>
+              <div class="detail-meta">
+                ${siteObj.isGap ? `Gap Prob.=${siteObj.gapPP.toFixed(4)}` : `ML Prob.=${siteObj.mlPP.toFixed(4)}`}
+                ${siteObj.secondState ? ` · 2nd: <strong>${esc(siteObj.secondState)}</strong> (${siteObj.secondPP.toFixed(4)})` : ""}
+              </div>
+            </div>
+          </div>
+          <div class="pane-controls">
+            <button type="button" class="btn btn-subtle btn-xs" id="seq-prev-site">← Prev</button>
+            <button type="button" class="btn btn-subtle btn-xs" id="seq-next-site">Next →</button>
+            <button type="button" class="btn ${state.mapSiteOnTree ? "btn-primary" : "btn-accent-outline"} btn-xs" id="seq-map-site">${mapBtnLbl}</button>
+            <button type="button" class="btn btn-subtle btn-xs" id="seq-open-site-tab">Open in Site Probabilities ↗</button>
+          </div>
+        </div>
+        <div class="inline-inspector-body">
+          <div class="dist-list">${barsHtml}</div>
+        </div>
+      `;
+
+      host.querySelector("#seq-prev-site")?.addEventListener("click", () => {
+        if (site > 1 && state.callbacks.onSelectSite) state.callbacks.onSelectSite(site - 1);
+      });
+      host.querySelector("#seq-next-site")?.addEventListener("click", () => {
+        if (site < sites.length && state.callbacks.onSelectSite) state.callbacks.onSelectSite(site + 1);
+      });
+      host.querySelector("#seq-map-site")?.addEventListener("click", () => {
+        if (state.callbacks.onToggleMapSite) state.callbacks.onToggleMapSite();
+      });
+      host.querySelector("#seq-open-site-tab")?.addEventListener("click", () => {
+        if (state.callbacks.onOpenSiteTab) state.callbacks.onOpenSiteTab(site);
+      });
     }
 
     function renderFormattedSeq(analysis, altResult) {
@@ -67,14 +160,15 @@
         for (const s of chunk) {
           const sw = swapMap.get(s.site);
           const lowConf = !s.isGap && s.mlPP < 0.80;
+          const activeCls = s.site === state.selectedSite ? "is-active-site" : "";
           const tip = s.isGap
-            ? `Site ${s.site} (Gap, p=${s.gapPP.toFixed(3)})`
+            ? `Site ${s.site} (Gap, Prob.=${s.gapPP.toFixed(3)})`
             : `Site ${s.site}${s.ungappedPos ? ` / Pos ${s.ungappedPos}` : ""}: ${s.mlState} (${s.mlPP.toFixed(3)})${sw ? ` -> Alt ${sw.altState} (${sw.altPP.toFixed(3)})` : ""}`;
 
-          const mlCls = ["seq-tok", s.isGap ? "is-gap" : "", lowConf ? "is-low" : "", sw ? "is-swap-src" : ""]
+          const mlCls = ["seq-tok", s.isGap ? "is-gap" : "", lowConf ? "is-low" : "", sw ? "is-swap-src" : "", activeCls]
             .filter(Boolean)
             .join(" ");
-          const altCls = ["seq-tok", s.isGap ? "is-gap" : "", sw ? "is-swap" : ""]
+          const altCls = ["seq-tok", s.isGap ? "is-gap" : "", sw ? "is-swap" : "", activeCls]
             .filter(Boolean)
             .join(" ");
 
@@ -120,6 +214,7 @@
         alphabet: state.alphabet,
         includeGaps: state.includeGaps,
       });
+      state.lastAnalysis = analysis;
       state.lastResult = altResult;
       if (!analysis || !altResult) return;
 
@@ -145,12 +240,12 @@
 
       if (els.swapsHost) {
         if (altResult.swaps.length === 0) {
-          els.swapsHost.innerHTML = `<div class="muted small-note">No ambiguous positions have a 2nd-best state ≥ ${state.altAllThreshold.toFixed(2)}. Lower the AltAll threshold to include more alternative states.</div>`;
+          els.swapsHost.innerHTML = `<div class="muted small-note">No ambiguous positions have a 2nd-best state ≥ ${state.altAllThreshold.toFixed(2)}. Lower the threshold to include more alternative states.</div>`;
         } else {
           els.swapsHost.innerHTML = altResult.swaps
             .map(
               (sw) =>
-                `<button type="button" class="swap-chip" data-site="${sw.site}" title="Jump to Site ${sw.site}">` +
+                `<button type="button" class="swap-chip ${sw.site === state.selectedSite ? "is-active-site" : ""}" data-site="${sw.site}" title="Inspect Site ${sw.site}">` +
                 `<span class="mono">${sw.ungappedPos ? `Pos ${sw.ungappedPos}` : `Site ${sw.site}`}</span>: ` +
                 `<strong>${esc(sw.mlState)}</strong> (${sw.mlPP.toFixed(2)}) → <strong>${esc(sw.altState)}</strong> (${sw.altPP.toFixed(2)})` +
                 `</button>`
@@ -159,7 +254,7 @@
           els.swapsHost.querySelectorAll(".swap-chip").forEach((btn) => {
             btn.addEventListener("click", () => {
               const s = parseInt(btn.dataset.site, 10);
-              if (state.callbacks.onJumpToSite) state.callbacks.onJumpToSite(s);
+              if (state.callbacks.onSelectSite) state.callbacks.onSelectSite(s);
             });
           });
         }
@@ -170,10 +265,12 @@
         els.seqHost.querySelectorAll(".seq-tok[data-site]").forEach((tok) => {
           tok.addEventListener("click", () => {
             const s = parseInt(tok.dataset.site, 10);
-            if (state.callbacks.onJumpToSite) state.callbacks.onJumpToSite(s);
+            if (state.callbacks.onSelectSite) state.callbacks.onSelectSite(s);
           });
         });
       }
+
+      renderSiteInspector();
     }
 
     function getMlFasta() {
@@ -210,6 +307,7 @@
     return {
       setCallbacks,
       update,
+      setSelectedSite,
       setAltAllThreshold: (v) => { state.altAllThreshold = v; render(); },
       setIncludeGaps: (v) => { state.includeGaps = !!v; render(); },
       getMlFasta,

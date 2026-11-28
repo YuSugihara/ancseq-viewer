@@ -75,6 +75,7 @@
       zoom: 1.0,
       searchQuery: "",
       siteMap: null,
+      activeTab: "sites",
       alignMode: false,
       fixedRowH: 20,
       showTipLabels: true,
@@ -82,7 +83,7 @@
       callbacks: {},
     };
 
-    const defaultHint = "Hover a node or branch for details · Click node to inspect · Shift+Click to compare";
+    const defaultHint = "Hover a node or branch for details · Click any node to inspect";
 
     function setCallbacks(cbs) {
       state.callbacks = cbs || {};
@@ -95,6 +96,7 @@
       if (opts.compareAncId !== undefined) state.compareAncId = opts.compareAncId;
       if (opts.compareDescId !== undefined) state.compareDescId = opts.compareDescId;
       if (opts.siteMap !== undefined) state.siteMap = opts.siteMap;
+      if (opts.activeTab !== undefined) state.activeTab = opts.activeTab;
       if (opts.fixedRowH !== undefined) state.fixedRowH = opts.fixedRowH;
       if (opts.alignMode !== undefined) state.alignMode = opts.alignMode;
       if (opts.showTipLabels !== undefined) state.showTipLabels = opts.showTipLabels;
@@ -228,8 +230,10 @@
       legendEl.innerHTML = `
         <div class="tree-legend-row">
           <span class="leg-title" title="Mean empirical Bayes posterior probability across non-gap sites">Node Mean Posterior Prob.:</span>
-          <span class="pp-grad-bar" style="background:${grad}"></span>
-          <span class="pp-grad-labels"><span>&lt;0.5</span><span>0.75</span><span>0.90</span><span>1.0</span></span>
+          <div class="pp-colorbar-stack" title="Color scale for internal node Mean Posterior Probability across non-gap sites">
+            <span class="pp-grad-bar" style="background:${grad}"></span>
+            <div class="pp-grad-labels"><span>&lt;0.5</span><span>0.75</span><span>0.90</span><span>1.0</span></div>
+          </div>
           ${scaleTxt}
         </div>
       `;
@@ -243,10 +247,11 @@
       const pal = getThemePalette();
       const q = (state.searchQuery || "").trim().toLowerCase();
       const sm = state.siteMap;
+      const isCompareMode = state.activeTab === "compare" && !sm;
 
-      // Highlighted comparison path edges (only when siteMap is OFF so mutation highlights stay distinct)
+      // Highlight comparison path ONLY on the Branch Compare tab (when siteMap is OFF)
       const pathEdges = new Set();
-      if (!sm && state.compareAncId && state.compareDescId) {
+      if (isCompareMode && state.compareAncId && state.compareDescId) {
         const pathInfo = Newick.findPathBetween(tree, state.compareAncId, state.compareDescId);
         if (pathInfo && pathInfo.nodes.length > 1) {
           for (let i = 0; i < pathInfo.nodes.length - 1; i++) {
@@ -314,17 +319,24 @@
                 `<code>${esc(mut.toState)}</code> (${node.id}, ${mut.isExtant ? "extant" : mut.toProb.toFixed(3)})${syn}`
             );
           } else {
+            const hint = state.activeTab === "compare"
+              ? "Click to compare this branch"
+              : "Click to select node · Shift+Click to compare branch";
             setHoverBar(
               `<strong>Branch:</strong> ${esc(node.parent.id)} → ${esc(node.id)} · ` +
-                `Length: <span class="mono">${node.length.toFixed(5)}</span> · <em>Click to compare</em>`
+                `Length: <span class="mono">${node.length.toFixed(5)}</span> · <em>${hint}</em>`
             );
           }
         });
         hit.addEventListener("mouseleave", resetHoverBar);
         hit.addEventListener("click", (evt) => {
           evt.stopPropagation();
-          if (state.callbacks.onSelectBranch) {
+          if ((state.activeTab === "compare" || evt.shiftKey) && state.callbacks.onSelectBranch) {
             state.callbacks.onSelectBranch(node.parent.id, node.id);
+          } else if (!node.isLeaf && state.dataset.probs[node.id] && state.callbacks.onSelectNode) {
+            state.callbacks.onSelectNode(node.id);
+          } else if (node.parent && state.dataset.probs[node.parent.id] && state.callbacks.onSelectNode) {
+            state.callbacks.onSelectNode(node.parent.id);
           }
         });
         branchLayer.appendChild(hit);
@@ -377,7 +389,7 @@
         const pos = posMap.get(node.id);
         if (node.isLeaf) {
           const isMatch = q && node.id.toLowerCase().includes(q);
-          const isCmp = node.id === state.compareAncId || node.id === state.compareDescId;
+          const isCmp = isCompareMode && (node.id === state.compareAncId || node.id === state.compareDescId);
           const isOut = outgroupId && node.id === outgroupId;
           const tipState = sm ? sm.nodeStates.get(node.id) : null;
           const tipFill = tipState
@@ -388,10 +400,23 @@
               ? pal.path
               : pal.branch;
 
+          if (isCmp) {
+            nodeLayer.appendChild(
+              el("circle", {
+                cx: pos.x.toFixed(1),
+                cy: pos.y.toFixed(1),
+                r: 7.2,
+                fill: "none",
+                stroke: pal.path,
+                "stroke-width": 1.8,
+              })
+            );
+          }
+
           const tipDot = el("circle", {
             cx: pos.x.toFixed(1),
             cy: pos.y.toFixed(1),
-            r: tipState ? 4.4 : isCmp ? 3.8 : 2.6,
+            r: tipState ? 4.4 : isCmp ? 4.2 : 2.6,
             fill: tipFill,
             stroke: tipState ? pal.nodeStroke : "none",
             "stroke-width": tipState ? 1.2 : 0,
@@ -414,16 +439,21 @@
             );
             tipText.addEventListener("mouseenter", () => {
               const stTxt = tipState ? ` · Site ${sm.site}: <code>${esc(tipState.state)}</code>` : "";
+              const tipHint = state.activeTab === "compare"
+                ? `Click to compare from ${esc(state.compareAncId || state.selectedNodeId || "ancestor")}`
+                : `Click to inspect parent ${esc(node.parent?.id || "")}`;
               setHoverBar(
                 `<strong>Extant Tip:</strong> ${esc(node.id)}${stTxt} · ` +
-                  `Length: <span class="mono">${node.length.toFixed(5)}</span> · <em>Click to compare from ${esc(state.selectedNodeId || "ancestor")}</em>`
+                  `Length: <span class="mono">${node.length.toFixed(5)}</span> · <em>${tipHint}</em>`
               );
             });
             tipText.addEventListener("mouseleave", resetHoverBar);
             tipText.addEventListener("click", (evt) => {
               evt.stopPropagation();
-              if (state.callbacks.onSelectTip) {
+              if ((state.activeTab === "compare" || evt.shiftKey) && state.callbacks.onSelectTip) {
                 state.callbacks.onSelectTip(node.id, evt.shiftKey);
+              } else if (node.parent && state.dataset.probs[node.parent.id] && state.callbacks.onSelectNode) {
+                state.callbacks.onSelectNode(node.parent.id);
               }
             });
             labelLayer.appendChild(tipText);
@@ -441,8 +471,8 @@
               ? GeneticCode.confidenceColor(meanPP)
               : pal.accent;
 
-          const isSelected = node.id === state.selectedNodeId;
-          const isCmp = node.id === state.compareAncId || node.id === state.compareDescId;
+          const isSelected = !isCompareMode && node.id === state.selectedNodeId;
+          const isCmp = isCompareMode && (node.id === state.compareAncId || node.id === state.compareDescId);
           const isMatch = q && node.id.toLowerCase().includes(q);
 
           const onNodeHover = () => {
@@ -479,10 +509,21 @@
                 r: 9.5,
                 fill: "none",
                 stroke: pal.accent,
+                "stroke-width": 2.4,
+              })
+            );
+          } else if (isCmp) {
+            nodeLayer.appendChild(
+              el("circle", {
+                cx: pos.x.toFixed(1),
+                cy: pos.y.toFixed(1),
+                r: 9.0,
+                fill: "none",
+                stroke: pal.path,
                 "stroke-width": 2.2,
               })
             );
-          } else if (isCmp || isMatch) {
+          } else if (isMatch) {
             nodeLayer.appendChild(
               el("circle", {
                 cx: pos.x.toFixed(1),
@@ -499,16 +540,26 @@
           const circle = el("circle", {
             cx: pos.x.toFixed(1),
             cy: pos.y.toFixed(1),
-            r: isSelected ? 6.2 : 5.2,
+            r: isSelected || isCmp ? 6.2 : 5.2,
             fill,
             stroke: pal.nodeStroke,
             "stroke-width": 1.6,
+            style: "pointer-events:none",
+          });
+          nodeLayer.appendChild(circle);
+
+          // Generous click target above branch lines for effortless single-node selection
+          const nodeHit = el("circle", {
+            cx: pos.x.toFixed(1),
+            cy: pos.y.toFixed(1),
+            r: 12,
+            fill: "transparent",
             style: "cursor:pointer",
           });
-          circle.addEventListener("mouseenter", onNodeHover);
-          circle.addEventListener("mouseleave", resetHoverBar);
-          circle.addEventListener("click", onNodeClick);
-          nodeLayer.appendChild(circle);
+          nodeHit.addEventListener("mouseenter", onNodeHover);
+          nodeHit.addEventListener("mouseleave", resetHoverBar);
+          nodeHit.addEventListener("click", onNodeClick);
+          nodeLayer.appendChild(nodeHit);
 
           const wantLabel = (state.showNodeLabels || nodeState) && state.dataset.probs[node.id];
           if (wantLabel) {
