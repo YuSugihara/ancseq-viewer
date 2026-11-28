@@ -4,6 +4,8 @@
 
 A 100% client-side, static GitHub Pages web application for interactively visualizing and analyzing ancestral sequence reconstruction outputs from **[ancseq](https://github.com/YuSugihara/ancseq)**.
 
+[![ancseq-viewer interactive demo](assets/demo.gif)](https://yusugihara.github.io/ancseq-viewer/)
+
 ## Features
 
 - **Zero Server Uploads (100% Local Processing):** Drag and drop an `ancseq` output directory, a Google Colab `ancseq_results.zip`, or individual result files. All parsing and calculations run in your browser using JavaScript and [`fflate`](https://github.com/101arrowz/fflate).
