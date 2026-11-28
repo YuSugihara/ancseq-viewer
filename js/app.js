@@ -19,6 +19,7 @@
     refSeqId: "",
     compareAncId: null,
     compareDescId: null,
+    comparePickStep: 0,
     alphabet: "AA",
     minProb: 0.05,
     minGapProb: 0.50,
@@ -198,6 +199,7 @@
     state.selectedSite = 1;
     state.refSeqId = "";
     state.mapSiteOnTree = false;
+    state.comparePickStep = 0;
 
     const summaries = Analysis.summarizeAllNodes(ds, {
       minProb: state.minProb,
@@ -317,14 +319,26 @@
     const chip = $("tree-state-chip");
     const text = $("tree-state-text");
     const acts = $("tree-state-actions");
+    const prevBtn = $("btn-sitemap-prev");
+    const nextBtn = $("btn-sitemap-next");
+    const exitBtn = $("btn-state-exit");
     if (chip && text && acts) {
       chip.classList.toggle("is-compare", mode === "compare");
       chip.classList.toggle("is-map", mode === "map");
-      acts.hidden = mode !== "map";
+      acts.hidden = !(mode === "map" || mode === "compare");
+      if (prevBtn) prevBtn.hidden = mode !== "map";
+      if (nextBtn) nextBtn.hidden = mode !== "map";
+      if (exitBtn) exitBtn.title = mode === "compare" ? "Exit branch comparison" : "Turn off site mapping";
       if (mode === "map" && siteMap) {
         text.textContent = `Aln site #${siteMap.site} (${siteMap.alphabet}) · ${siteMap.mutationCount} mut`;
       } else if (mode === "compare") {
-        text.textContent = `${state.compareAncId} → ${state.compareDescId}`;
+        if (state.comparePickStep === 1 || !state.compareAncId) {
+          text.textContent = "Step 1/2: Click 1st node";
+        } else if (state.comparePickStep === 2 || !state.compareDescId) {
+          text.textContent = `From ${state.compareAncId} → Click 2nd`;
+        } else {
+          text.textContent = `${state.compareAncId} → ${state.compareDescId}`;
+        }
       } else {
         text.textContent = state.selectedNodeId || "—";
       }
@@ -388,6 +402,7 @@
       selectedNodeId: state.selectedNodeId,
       compareAncId: state.compareAncId,
       compareDescId: state.compareDescId,
+      comparePickStep: state.comparePickStep,
       siteMap,
       activeTab: state.activeTab,
     });
@@ -409,6 +424,7 @@
       dataset: ds,
       ancId: state.compareAncId,
       descId: state.compareDescId,
+      comparePickStep: state.comparePickStep,
       selectedNodeId: state.selectedNodeId,
       selectedSite: state.selectedSite,
       refSeqId: state.refSeqId,
@@ -468,6 +484,11 @@
 
   function switchTab(tabName) {
     state.activeTab = tabName;
+    if (tabName !== "compare") {
+      state.comparePickStep = 0;
+    } else if (!state.compareAncId || !state.compareDescId) {
+      state.comparePickStep = 1;
+    }
     document.querySelectorAll("#analysis-tabs .tab-btn").forEach((btn) => {
       const active = btn.dataset.tab === tabName;
       btn.classList.toggle("is-active", active);
@@ -493,10 +514,47 @@
   function selectNode(nodeId) {
     if (!state.dataset || !state.dataset.probs[nodeId]) return;
     state.selectedNodeId = nodeId;
+    state.comparePickStep = 0;
     syncDefaultCompareForNode(nodeId);
     if (state.activeTab === "compare") {
       switchTab("sites");
     }
+    renderAllViews();
+  }
+
+  function enterComparePickStep1() {
+    state.mapSiteOnTree = false;
+    state.comparePickStep = 1;
+    state.compareAncId = null;
+    state.compareDescId = null;
+    switchTab("compare");
+    renderAllViews();
+  }
+
+  function exitCompareMode() {
+    state.comparePickStep = 0;
+    if (!state.compareAncId || !state.compareDescId) {
+      syncDefaultCompareForNode(state.selectedNodeId);
+    }
+    if (state.activeTab === "compare") switchTab("sites");
+    renderAllViews();
+  }
+
+  function handlePickCompareNode(nodeId) {
+    if (!state.dataset) return;
+    if (state.comparePickStep !== 2) {
+      state.compareAncId = nodeId;
+      state.compareDescId = null;
+      state.comparePickStep = 2;
+      renderAllViews();
+      return;
+    }
+    if (nodeId === state.compareAncId) {
+      showToast("Already selected as 1st endpoint — click a different node or tip.");
+      return;
+    }
+    state.compareDescId = nodeId;
+    state.comparePickStep = 0;
     renderAllViews();
   }
 
@@ -541,9 +599,11 @@
     state.treeView = TreeView.createTreeView($("tree-svg-host"), $("tree-legend"), $("tree-hover-bar"));
     state.treeView.setCallbacks({
       onSelectNode: (nodeId) => selectNode(nodeId),
+      onPickCompareNode: (nodeId) => handlePickCompareNode(nodeId),
       onSelectBranch: (ancId, descId) => {
         state.compareAncId = ancId;
         state.compareDescId = descId;
+        state.comparePickStep = 0;
         if (state.dataset.probs[ancId]) state.selectedNodeId = ancId;
         switchTab("compare");
         renderAllViews();
@@ -552,6 +612,7 @@
         if (!state.selectedNodeId) return;
         state.compareAncId = state.selectedNodeId;
         state.compareDescId = tipId;
+        state.comparePickStep = 0;
         switchTab("compare");
         renderAllViews();
       },
@@ -829,13 +890,11 @@
         const tm = btn.dataset.treemode;
         if (tm === "inspect") {
           state.mapSiteOnTree = false;
-          if (state.activeTab === "compare") switchTab("sites");
-          renderAllViews();
+          exitCompareMode();
         } else if (tm === "compare") {
-          state.mapSiteOnTree = false;
-          switchTab("compare");
-          renderAllViews();
+          enterComparePickStep1();
         } else if (tm === "map") {
+          state.comparePickStep = 0;
           toggleMapSite(true);
         }
       });
@@ -868,7 +927,10 @@
       state.treeColorByPP = e.target.checked;
       state.treeView.setOptions({ colorByPP: state.treeColorByPP });
     });
-    $("btn-sitemap-off")?.addEventListener("click", () => toggleMapSite(false));
+    $("btn-state-exit")?.addEventListener("click", () => {
+      if (state.mapSiteOnTree) toggleMapSite(false);
+      else if (state.activeTab === "compare") exitCompareMode();
+    });
     $("btn-sitemap-prev")?.addEventListener("click", () => selectSite(Math.max(1, state.selectedSite - 1)));
     $("btn-sitemap-next")?.addEventListener("click", () => selectSite(state.selectedSite + 1));
 
@@ -938,18 +1000,28 @@
     });
 
     // Compare tab controls
+    $("cmp-start-pick")?.addEventListener("click", () => enterComparePickStep1());
+    $("cmp-cancel-pick")?.addEventListener("click", () => {
+      state.comparePickStep = 0;
+      if (!state.compareAncId || !state.compareDescId) syncDefaultCompareForNode(state.selectedNodeId);
+      renderAllViews();
+    });
     $("cmp-anc-select")?.addEventListener("change", (e) => {
       state.compareAncId = e.target.value;
+      if (state.compareAncId && state.compareDescId) state.comparePickStep = 0;
       renderAllViews();
     });
     $("cmp-desc-select")?.addEventListener("change", (e) => {
       state.compareDescId = e.target.value;
+      if (state.compareAncId && state.compareDescId) state.comparePickStep = 0;
       renderAllViews();
     });
     $("cmp-swap-btn")?.addEventListener("click", () => {
+      if (!state.compareAncId || !state.compareDescId) return;
       const tmp = state.compareAncId;
       state.compareAncId = state.compareDescId;
       state.compareDescId = tmp;
+      state.comparePickStep = 0;
       renderAllViews();
     });
     $("cmp-parent-btn")?.addEventListener("click", () => {
@@ -957,6 +1029,7 @@
       if (node && node.parent) {
         state.compareAncId = node.parent.id;
         state.compareDescId = node.id;
+        state.comparePickStep = 0;
         renderAllViews();
       } else {
         showToast("Selected node is already the root.");
@@ -966,6 +1039,7 @@
       if (!state.dataset) return;
       state.compareAncId = state.dataset.tree.root.id;
       state.compareDescId = state.selectedNodeId;
+      state.comparePickStep = 0;
       renderAllViews();
     });
     document.querySelectorAll("#pane-compare [data-cmpfilter]").forEach((btn) => {
@@ -977,6 +1051,10 @@
     });
     $("cmp-highconf-chk")?.addEventListener("change", (e) => state.compareView.setHighConfOnly(e.target.checked));
     $("cmp-export-tsv")?.addEventListener("click", () => {
+      if (!state.compareAncId || !state.compareDescId) {
+        showToast("Select two nodes to compare first.");
+        return;
+      }
       const tsv = state.compareView.exportTsv();
       Exporter.downloadText(tsv, `${state.dataset.name}_${state.compareAncId}_to_${state.compareDescId}.tsv`, "text/tab-separated-values");
     });

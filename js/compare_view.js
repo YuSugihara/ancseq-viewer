@@ -18,6 +18,7 @@
       dataset: null,
       ancId: null,
       descId: null,
+      comparePickStep: 0,
       selectedNodeId: null,
       selectedSite: null,
       refSeqId: "",
@@ -44,7 +45,8 @@
       const ds = state.dataset;
       const tipIds = Array.from(ds.extantSeqs.keys());
 
-      const buildOptions = (selectedVal) => {
+      const buildOptions = (selectedVal, placeholder) => {
+        const ph = !selectedVal ? `<option value="" selected disabled>${esc(placeholder)}</option>` : "";
         const internalOpts = ds.nodeNames
           .map((id) => `<option value="${esc(id)}" ${id === selectedVal ? "selected" : ""}>${esc(id)} (Ancestor)</option>`)
           .join("");
@@ -55,17 +57,18 @@
               .join("") +
             `</optgroup>`
           : "";
-        return `<optgroup label="Ancestral Nodes">${internalOpts}</optgroup>${tipOpts}`;
+        return `${ph}<optgroup label="Ancestral Nodes">${internalOpts}</optgroup>${tipOpts}`;
       };
 
-      els.ancSelect.innerHTML = buildOptions(state.ancId);
-      els.descSelect.innerHTML = buildOptions(state.descId);
+      els.ancSelect.innerHTML = buildOptions(state.ancId, "Click 1st node on tree…");
+      els.descSelect.innerHTML = buildOptions(state.descId, state.ancId ? "Click 2nd node or tip…" : "Waiting for 1st node…");
     }
 
-    function update({ dataset, ancId, descId, selectedNodeId, selectedSite, refSeqId, refMap, mapSiteOnTree, minProb, minGapProb, alphabet }) {
+    function update({ dataset, ancId, descId, comparePickStep, selectedNodeId, selectedSite, refSeqId, refMap, mapSiteOnTree, minProb, minGapProb, alphabet }) {
       state.dataset = dataset;
       state.ancId = ancId;
       state.descId = descId;
+      state.comparePickStep = comparePickStep !== undefined ? comparePickStep : 0;
       state.selectedNodeId = selectedNodeId;
       if (selectedSite !== undefined) state.selectedSite = selectedSite;
       state.refSeqId = refSeqId || "";
@@ -228,10 +231,62 @@
       });
     }
 
+    function updateGuideBanner() {
+      const s1 = document.getElementById("cmp-step-1");
+      const s2 = document.getElementById("cmp-step-2");
+      const note = document.getElementById("cmp-guide-note");
+      const startBtn = document.getElementById("cmp-start-pick");
+      const cancelBtn = document.getElementById("cmp-cancel-pick");
+      if (!s1 || !s2) return;
+
+      s1.classList.remove("is-active", "is-done");
+      s2.classList.remove("is-active", "is-done");
+
+      if (state.comparePickStep === 2 && state.ancId) {
+        s1.textContent = `1. From ${state.ancId}`;
+        s1.classList.add("is-done");
+        s2.textContent = "2. Click 2nd node or tip";
+        s2.classList.add("is-active");
+        if (note) note.textContent = "Click a 2nd node/tip or any branch on the tree";
+        if (startBtn) startBtn.hidden = true;
+        if (cancelBtn) cancelBtn.hidden = false;
+      } else if (state.comparePickStep === 1 || !state.ancId) {
+        s1.textContent = "1. Click 1st node or tip";
+        s1.classList.add("is-active");
+        s2.textContent = "2. Click 2nd node or tip";
+        if (note) note.textContent = "Or click any branch line directly";
+        if (startBtn) startBtn.hidden = true;
+        if (cancelBtn) cancelBtn.hidden = false;
+      } else if (state.ancId && state.descId) {
+        s1.textContent = `1. From ${state.ancId}`;
+        s1.classList.add("is-done");
+        s2.textContent = `2. To ${state.descId}`;
+        s2.classList.add("is-done");
+        if (note) note.textContent = "Click any node/branch on tree to compare another pair";
+        if (startBtn) startBtn.hidden = false;
+        if (cancelBtn) cancelBtn.hidden = true;
+      } else {
+        s1.textContent = `1. From ${state.ancId}`;
+        s1.classList.add("is-done");
+        s2.textContent = "2. Click 2nd node or tip";
+        s2.classList.add("is-active");
+        if (note) note.textContent = "Click a 2nd node or tip on the tree";
+        if (startBtn) startBtn.hidden = true;
+        if (cancelBtn) cancelBtn.hidden = false;
+      }
+    }
+
     function render() {
       if (!state.dataset) return;
-      if (!state.ancId || !state.descId) {
-        els.summaryHost.innerHTML = `<div class="empty-note">Select two nodes or click a branch in the tree to compare.</div>`;
+      updateGuideBanner();
+      if (!state.ancId) {
+        els.summaryHost.innerHTML = `<div class="empty-note"><strong>Step 1 of 2:</strong> Click a 1st ancestral node or extant tip on the tree (or click any branch line directly).</div>`;
+        els.tableHost.innerHTML = "";
+        if (els.siteInspectorHost) els.siteInspectorHost.hidden = true;
+        return;
+      }
+      if (!state.descId) {
+        els.summaryHost.innerHTML = `<div class="empty-note"><strong>Step 2 of 2:</strong> Starting from <span class="mono">${esc(state.ancId)}</span> — now click a 2nd node or extant tip on the tree to view differences.</div>`;
         els.tableHost.innerHTML = "";
         if (els.siteInspectorHost) els.siteInspectorHost.hidden = true;
         return;

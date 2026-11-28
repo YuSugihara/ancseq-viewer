@@ -387,6 +387,10 @@
         bctx.clearRect(0, 0, W, bodyH);
         drawCells(bctx, state.alignedRows, state.refRow, 0, cw, ch, baseFont, pal, bodyH);
       }
+
+      if (els.alignedHeaderScroll && els.alignedScroll) {
+        els.alignedHeaderScroll.scrollLeft = els.alignedScroll.scrollLeft;
+      }
     }
 
     function renderListMode(cw, ch, baseFont, pal) {
@@ -530,7 +534,10 @@
         const cw = state.alphabet === "CODON" ? baseCell.cw * 2.2 : baseCell.cw;
         const left = Math.max(0, (site - 10) * cw);
         if (els.scrollWrap) els.scrollWrap.scrollLeft = left;
-        if (els.alignedScroll) els.alignedScroll.scrollLeft = left;
+        if (els.alignedScroll) {
+          els.alignedScroll.scrollLeft = left;
+          if (els.alignedHeaderScroll) els.alignedHeaderScroll.scrollLeft = left;
+        }
       },
     };
   }

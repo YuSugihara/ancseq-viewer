@@ -76,6 +76,7 @@
       selectedNodeId: null,
       compareAncId: null,
       compareDescId: null,
+      comparePickStep: 0,
       mode: "phylogram",
       ladderize: "up",
       bootMode: "all",   // 'all' | 'lt95' | 'off'
@@ -104,17 +105,22 @@
       if (opts.selectedNodeId !== undefined) state.selectedNodeId = opts.selectedNodeId;
       if (opts.compareAncId !== undefined) state.compareAncId = opts.compareAncId;
       if (opts.compareDescId !== undefined) state.compareDescId = opts.compareDescId;
+      if (opts.comparePickStep !== undefined) state.comparePickStep = opts.comparePickStep;
       if (opts.siteMap !== undefined) state.siteMap = opts.siteMap;
       if (opts.activeTab !== undefined) state.activeTab = opts.activeTab;
       if (opts.fixedRowH !== undefined) state.fixedRowH = opts.fixedRowH;
       if (opts.alignMode !== undefined) state.alignMode = opts.alignMode;
       if (opts.showTipLabels !== undefined) state.showTipLabels = opts.showTipLabels;
       render();
+      resetHoverBar();
     }
 
     function setOptions(opts) {
       Object.assign(state, opts);
       render();
+      if (opts.activeTab !== undefined || opts.comparePickStep !== undefined || opts.siteMap !== undefined) {
+        resetHoverBar();
+      }
     }
 
     function setHoverBar(html) {
@@ -128,6 +134,17 @@
         hoverBarEl.innerHTML =
           `<strong>Site #${state.siteMap.site} (${state.siteMap.alphabet})</strong> · ` +
           `${state.siteMap.mutationCount} evolutionary transition${state.siteMap.mutationCount === 1 ? "" : "s"} mapped · Hover node or branch`;
+      } else if (state.activeTab === "compare") {
+        if (state.comparePickStep === 2 && state.compareAncId) {
+          hoverBarEl.innerHTML =
+            `<strong>Step 2/2:</strong> Starting from <strong>${esc(state.compareAncId)}</strong> — now click a <strong>2nd node or tip</strong>`;
+        } else if (state.comparePickStep === 1 || !state.compareAncId || !state.compareDescId) {
+          hoverBarEl.innerHTML =
+            `<strong>Step 1/2:</strong> Click a <strong>1st node or extant tip</strong> on the tree (or click any branch directly)`;
+        } else {
+          hoverBarEl.innerHTML =
+            `<strong>Comparing ${esc(state.compareAncId)} → ${esc(state.compareDescId)}</strong> · Click any node to start a new pick, click a branch, or click × to exit`;
+        }
       } else {
         hoverBarEl.textContent = defaultHint;
       }
@@ -257,9 +274,9 @@
       const sm = state.siteMap;
       const isCompareMode = state.activeTab === "compare" && !sm;
 
-      // Highlight comparison path ONLY on the Branch Compare tab (when siteMap is OFF)
+      // Highlight comparison path ONLY on the Branch Compare tab (when siteMap is OFF and both endpoints picked)
       const pathEdges = new Set();
-      if (isCompareMode && state.compareAncId && state.compareDescId) {
+      if (isCompareMode && state.comparePickStep === 0 && state.compareAncId && state.compareDescId) {
         const pathInfo = Newick.findPathBetween(tree, state.compareAncId, state.compareDescId);
         if (pathInfo && pathInfo.nodes.length > 1) {
           for (let i = 0; i < pathInfo.nodes.length - 1; i++) {
@@ -328,7 +345,7 @@
             );
           } else {
             const hint = state.activeTab === "compare"
-              ? "Click to compare this branch"
+              ? "Click to compare this branch directly"
               : "Click to select node · Shift+Click to compare branch";
             setHoverBar(
               `<strong>Branch:</strong> ${esc(node.parent.id)} → ${esc(node.id)} · ` +
@@ -451,9 +468,16 @@
             );
             tipText.addEventListener("mouseenter", () => {
               const stTxt = tipState ? ` · Site ${sm.site}: <code>${esc(tipState.state)}</code>` : "";
-              const tipHint = state.activeTab === "compare"
-                ? `Click to compare from ${esc(state.compareAncId || state.selectedNodeId || "ancestor")}`
-                : `Click to inspect parent ${esc(node.parent?.id || "")}`;
+              let tipHint = `Click to inspect parent ${esc(node.parent?.id || "")}`;
+              if (isCompareMode) {
+                if (state.comparePickStep === 2 && state.compareAncId) {
+                  tipHint = node.id === state.compareAncId
+                    ? "1st point selected · Click a different node or tip"
+                    : `Click as 2nd point (compare ${esc(state.compareAncId)} → ${esc(node.id)})`;
+                } else {
+                  tipHint = "Click as 1st comparison point";
+                }
+              }
               setHoverBar(
                 `<strong>Extant Tip:</strong> ${esc(node.id)}${stTxt} · ` +
                   `Length: <span class="mono">${node.length.toFixed(5)}</span> · <em>${tipHint}</em>`
@@ -462,7 +486,11 @@
             tipText.addEventListener("mouseleave", resetHoverBar);
             tipText.addEventListener("click", (evt) => {
               evt.stopPropagation();
-              if ((state.activeTab === "compare" || evt.shiftKey) && state.callbacks.onSelectTip) {
+              if (evt.shiftKey && state.callbacks.onSelectTip) {
+                state.callbacks.onSelectTip(node.id, true);
+              } else if (isCompareMode && state.callbacks.onPickCompareNode) {
+                state.callbacks.onPickCompareNode(node.id);
+              } else if (state.activeTab === "compare" && state.callbacks.onSelectTip) {
                 state.callbacks.onSelectTip(node.id, evt.shiftKey);
               } else if (node.parent && state.dataset.probs[node.parent.id] && state.callbacks.onSelectNode) {
                 state.callbacks.onSelectNode(node.parent.id);
@@ -485,6 +513,7 @@
 
           const isSelected = !isCompareMode && node.id === state.selectedNodeId;
           const isCmp = isCompareMode && (node.id === state.compareAncId || node.id === state.compareDescId);
+          const isPick1st = isCompareMode && state.comparePickStep === 2 && node.id === state.compareAncId;
           const isMatch = q && node.id.toLowerCase().includes(q);
 
           const onNodeHover = () => {
@@ -499,16 +528,27 @@
             const ppTxt = summary ? summary.meanPP.toFixed(3) : "—";
             const ambTxt = summary ? `${summary.ambiguousCount} ambig · ${summary.gapCount} gaps` : "No table";
             const bootTxt = node.bootstrap ? ` · Support: ${esc(node.bootstrap)}` : "";
-            const exitHint = state.activeTab === "compare" ? " · <em>Click to inspect node (exits Compare)</em>" : "";
+            let cmpHint = "";
+            if (isCompareMode) {
+              if (state.comparePickStep === 2 && state.compareAncId) {
+                cmpHint = node.id === state.compareAncId
+                  ? " · <em>1st point selected · Click a 2nd node or tip</em>"
+                  : ` · <em>Click as 2nd point (compare ${esc(state.compareAncId)} → ${esc(node.id)})</em>`;
+              } else {
+                cmpHint = " · <em>Click as 1st point (or click × above to exit Compare)</em>";
+              }
+            }
             setHoverBar(
               `<strong>${esc(node.id)}</strong> (${node.leafCount} tips) · ` +
-                `Mean Posterior Prob.: <span class="mono">${ppTxt}</span> · ${ambTxt}${bootTxt}${exitHint}`
+                `Mean Posterior Prob.: <span class="mono">${ppTxt}</span> · ${ambTxt}${bootTxt}${cmpHint}`
             );
           };
           const onNodeClick = (evt) => {
             evt.stopPropagation();
             if (evt.shiftKey && state.callbacks.onSelectBranch && state.selectedNodeId && state.selectedNodeId !== node.id) {
               state.callbacks.onSelectBranch(state.selectedNodeId, node.id);
+            } else if (isCompareMode && state.callbacks.onPickCompareNode) {
+              state.callbacks.onPickCompareNode(node.id);
             } else if (state.callbacks.onSelectNode) {
               state.callbacks.onSelectNode(node.id);
             }
@@ -575,13 +615,16 @@
           nodeLayer.appendChild(nodeHit);
 
           const showNodeId = state.labelMode !== "off";
-          const wantLabel = (showNodeId || nodeState) && state.dataset.probs[node.id];
+          const wantLabel = (showNodeId || nodeState || isPick1st) && state.dataset.probs[node.id];
           if (wantLabel) {
-            const labelTxt = showNodeId
+            const baseLbl = showNodeId
               ? nodeState
                 ? `${node.id} [${nodeState.state}]`
                 : node.id
-              : `[${nodeState.state}]`;
+              : nodeState
+                ? `[${nodeState.state}]`
+                : node.id;
+            const labelTxt = isPick1st ? `${baseLbl} [1st]` : baseLbl;
             const lx = pos.x - 7;
             const ly = pos.y - 6.5;
             const collidesLabel = placedLabels.some((p) => Math.abs(p.x - lx) < 48 && Math.abs(p.y - ly) < 12);

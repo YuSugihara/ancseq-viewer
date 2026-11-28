@@ -250,7 +250,7 @@
               <span class="state-chip-actions" id="tree-state-actions" hidden>
                 <button type="button" class="chip-act-btn" id="btn-sitemap-prev" title="Previous alignment site">←</button>
                 <button type="button" class="chip-act-btn" id="btn-sitemap-next" title="Next alignment site">→</button>
-                <button type="button" class="chip-act-btn is-close" id="btn-sitemap-off" title="Turn off site mapping">×</button>
+                <button type="button" class="chip-act-btn is-close" id="btn-state-exit" title="Exit mode">×</button>
               </span>
             </div>
           </div>
@@ -385,6 +385,18 @@
           <div class="view-pane" id="pane-compare" role="tabpanel" hidden>
             <div class="tab-explain">
               Compare reconstructed states between any ancestor and descendant (node or extant tip) to list substitutions and INDELs. Click any row to inspect both nodes side-by-side below.
+            </div>
+            <div class="cmp-guide-banner" id="cmp-guide-banner">
+              <div class="cmp-guide-steps">
+                <span class="cmp-step" id="cmp-step-1">1. Click 1st node or tip</span>
+                <span class="cmp-step-arrow">→</span>
+                <span class="cmp-step" id="cmp-step-2">2. Click 2nd node or tip</span>
+              </div>
+              <div class="cmp-guide-actions">
+                <span class="cmp-guide-note" id="cmp-guide-note">Or click any branch on the tree</span>
+                <button type="button" class="btn btn-subtle btn-xs" id="cmp-start-pick">Pick 2 nodes on tree</button>
+                <button type="button" class="btn btn-subtle btn-xs" id="cmp-cancel-pick" hidden>Cancel pick</button>
+              </div>
             </div>
             <div class="compare-toolbar">
               <div class="cmp-select-group">
