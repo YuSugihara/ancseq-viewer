@@ -81,37 +81,59 @@
       const siteObj = sites[site - 1];
       if (!siteObj) return;
 
-      const dist = Analysis.getSiteDistribution(state.lastAnalysis, site).slice(0, 8);
+      const dist = Analysis.getSiteDistribution(state.lastAnalysis, site);
+      const gapItem = dist.find((d) => d.isGap);
+      const charItems = dist.filter((d) => !d.isGap);
       const heroCol = siteObj.isGap ? "#64748b" : GeneticCode.getResidueColor(siteObj.mlState, state.alphabet);
-      const uBadge = siteObj.ungappedPos ? `Ungapped #${siteObj.ungappedPos}` : "Gap";
+      const statusBadge = siteObj.isGap
+        ? `<span class="tag-gap">Inferred Gap</span>`
+        : `<span class="badge-neutral">Ungapped #${siteObj.ungappedPos}</span>`;
       const mapBtnLbl = state.mapSiteOnTree ? "Mapped on Tree ×" : `Map Site #${site} on Tree`;
 
-      const barsHtml = dist
-        .map((item) => {
-          const pct = (item.prob * 100).toFixed(1);
-          const col = item.isGap ? "#94a3b8" : GeneticCode.getResidueColor(item.state, state.alphabet);
-          return `
-            <div class="dist-row">
-              <div class="dist-state mono">${esc(item.state)}</div>
-              <div class="dist-track">
-                <div class="dist-fill" style="width:${Math.max(0.5, item.prob * 100).toFixed(2)}%;background:${col}"></div>
-                <div class="dist-thresh" style="left:${(state.altAllThreshold * 100).toFixed(1)}%" title="AltAll threshold (${state.altAllThreshold})"></div>
-              </div>
-              <div class="dist-prob mono">${item.prob.toFixed(4)} <span class="muted">(${pct}%)</span></div>
+      const renderBarRow = (item, threshVal, threshTitle) => {
+        const pct = (item.prob * 100).toFixed(1);
+        const col = item.isGap ? "#64748b" : GeneticCode.getResidueColor(item.state, state.alphabet);
+        const lbl = item.isGap ? `Gap (${item.state})` : item.state;
+        return `
+          <div class="dist-row">
+            <div class="dist-state mono">${esc(lbl)}</div>
+            <div class="dist-track">
+              <div class="dist-fill" style="width:${Math.max(0.5, item.prob * 100).toFixed(2)}%;background:${col}"></div>
+              <div class="dist-thresh" style="left:${(threshVal * 100).toFixed(1)}%" title="${esc(threshTitle)}"></div>
             </div>
-          `;
-        })
-        .join("");
+            <div class="dist-prob mono">${item.prob.toFixed(4)} <span class="muted">(${pct}%)</span></div>
+          </div>
+        `;
+      };
+
+      let barsContent = "";
+      if (siteObj.isGap) {
+        const gapBar = gapItem
+          ? `<div class="dist-gap-box">${renderBarRow(gapItem, state.minGapProb, `min-gap-prob threshold (${state.minGapProb})`)}</div>`
+          : "";
+        const condBars = charItems.slice(0, 6).map((it) => renderBarRow(it, state.altAllThreshold, `AltAll threshold (${state.altAllThreshold})`)).join("");
+        barsContent = `
+          ${gapBar}
+          <div class="dist-section-label">Conditional state probabilities (if non-gap · IQ-TREE treats gaps as missing)</div>
+          <div class="dist-list is-conditional">${condBars}</div>
+        `;
+      } else {
+        const charBars = charItems.slice(0, 8).map((it) => renderBarRow(it, state.altAllThreshold, `AltAll threshold (${state.altAllThreshold})`)).join("");
+        const gapFooter = gapItem && gapItem.prob >= 0.001
+          ? renderBarRow(gapItem, state.minGapProb, `min-gap-prob threshold (${state.minGapProb})`)
+          : "";
+        barsContent = `<div class="dist-list">${charBars}${gapFooter}</div>`;
+      }
 
       host.innerHTML = `
         <div class="subpanel-bar">
           <div class="detail-hero">
             <span class="hero-state-tile" style="background:${heroCol}">${esc(siteObj.mlState)}</span>
             <div>
-              <span class="subpanel-title">Inline Residue Inspector · ${esc(state.selectedNodeId)} · Site ${site} <span class="badge-neutral">${uBadge}</span></span>
+              <span class="subpanel-title">Inline Residue Inspector · ${esc(state.selectedNodeId)} · Site ${site} ${statusBadge}</span>
               <div class="detail-meta">
-                ${siteObj.isGap ? `Gap Prob.=${siteObj.gapPP.toFixed(4)}` : `ML Prob.=${siteObj.mlPP.toFixed(4)}`}
-                ${siteObj.secondState ? ` · 2nd: <strong>${esc(siteObj.secondState)}</strong> (${siteObj.secondPP.toFixed(4)})` : ""}
+                ${siteObj.isGap ? `Gap Prob.=${siteObj.gapPP.toFixed(4)} (binary JC2 model)` : `ML Prob.=${siteObj.mlPP.toFixed(4)}`}
+                ${!siteObj.isGap && siteObj.secondState ? ` · 2nd: <strong>${esc(siteObj.secondState)}</strong> (${siteObj.secondPP.toFixed(4)})` : ""}
               </div>
             </div>
           </div>
@@ -122,9 +144,7 @@
             <button type="button" class="btn btn-subtle btn-xs" id="seq-open-site-tab">Open in Site Probabilities ↗</button>
           </div>
         </div>
-        <div class="inline-inspector-body">
-          <div class="dist-list">${barsHtml}</div>
-        </div>
+        <div class="inline-inspector-body">${barsContent}</div>
       `;
 
       host.querySelector("#seq-prev-site")?.addEventListener("click", () => {

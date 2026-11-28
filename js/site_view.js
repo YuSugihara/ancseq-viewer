@@ -342,34 +342,61 @@
       if (!siteObj) return;
 
       const dist = Analysis.getSiteDistribution(state.analysis, state.selectedSite);
-      const topDist = dist.slice(0, 12);
-      const uBadge = siteObj.ungappedPos ? `Ungapped #${siteObj.ungappedPos}` : "Gap";
+      const gapItem = dist.find((d) => d.isGap);
+      const charItems = dist.filter((d) => !d.isGap);
+
+      const statusBadge = siteObj.isGap
+        ? `<span class="tag-gap">Inferred Gap</span>`
+        : `<span class="badge-neutral">Ungapped #${siteObj.ungappedPos}</span>`;
       const ambBadge = siteObj.isAmbiguous ? `<span class="tag-ambig">Ambiguous</span>` : "";
-      const gapBadge = siteObj.isGap ? `<span class="tag-gap">Gap</span>` : "";
       const heroColor = siteObj.isGap
         ? "#64748b"
         : GeneticCode.getResidueColor(siteObj.mlState, state.alphabet);
 
-      const barsHtml = topDist
-        .map((item) => {
-          const pct = (item.prob * 100).toFixed(1);
-          const wPct = Math.max(0.5, item.prob * 100).toFixed(2);
-          const col = item.isGap ? "#94a3b8" : GeneticCode.getResidueColor(item.state, state.alphabet);
-          const aaHint = state.alphabet === "CODON" && !item.isGap
-            ? ` <span class="muted">(${GeneticCode.translateCodon(item.state)})</span>`
-            : "";
-          return `
-            <div class="dist-row">
-              <div class="dist-state mono">${esc(item.state)}${aaHint}</div>
-              <div class="dist-track">
-                <div class="dist-fill" style="width:${wPct}%;background:${col}"></div>
-                <div class="dist-thresh" style="left:${(state.minProb * 100).toFixed(1)}%" title="min-prob threshold (${state.minProb})"></div>
-              </div>
-              <div class="dist-prob mono">${item.prob.toFixed(4)} <span class="muted">(${pct}%)</span></div>
+      const renderBarRow = (item, threshVal, threshTitle) => {
+        const pct = (item.prob * 100).toFixed(1);
+        const wPct = Math.max(0.5, item.prob * 100).toFixed(2);
+        const col = item.isGap ? "#64748b" : GeneticCode.getResidueColor(item.state, state.alphabet);
+        const aaHint = state.alphabet === "CODON" && !item.isGap
+          ? ` <span class="muted">(${GeneticCode.translateCodon(item.state)})</span>`
+          : "";
+        const label = item.isGap ? `Gap (${item.state})` : item.state;
+        return `
+          <div class="dist-row">
+            <div class="dist-state mono">${esc(label)}${aaHint}</div>
+            <div class="dist-track">
+              <div class="dist-fill" style="width:${wPct}%;background:${col}"></div>
+              <div class="dist-thresh" style="left:${(threshVal * 100).toFixed(1)}%" title="${esc(threshTitle)}"></div>
             </div>
-          `;
-        })
-        .join("");
+            <div class="dist-prob mono">${item.prob.toFixed(4)} <span class="muted">(${pct}%)</span></div>
+          </div>
+        `;
+      };
+
+      let barsSectionHtml = "";
+      if (siteObj.isGap) {
+        const gapBox = gapItem
+          ? `<div class="dist-gap-box">${renderBarRow(gapItem, state.minGapProb, `min-gap-prob threshold (${state.minGapProb})`)}</div>`
+          : "";
+        const condBars = charItems
+          .slice(0, 8)
+          .map((it) => renderBarRow(it, state.minProb, `min-prob threshold (${state.minProb})`))
+          .join("");
+        barsSectionHtml = `
+          ${gapBox}
+          <div class="dist-section-label">Conditional state probabilities (if non-gap · IQ-TREE treats gaps as missing)</div>
+          <div class="dist-list is-conditional">${condBars}</div>
+        `;
+      } else {
+        const charBars = charItems
+          .slice(0, 10)
+          .map((it) => renderBarRow(it, state.minProb, `min-prob threshold (${state.minProb})`))
+          .join("");
+        const gapFooter = gapItem && gapItem.prob >= 0.001
+          ? renderBarRow(gapItem, state.minGapProb, `min-gap-prob threshold (${state.minGapProb})`)
+          : "";
+        barsSectionHtml = `<div class="dist-list">${charBars}${gapFooter}</div>`;
+      }
 
       const mapBtnLabel = state.mapSiteOnTree
         ? `Mapped on Tree ×`
@@ -380,11 +407,12 @@
           <div class="detail-hero">
             <span class="hero-state-tile" style="background:${heroColor}">${esc(siteObj.mlState)}</span>
             <div>
-              <h4>Site ${siteObj.site} <span class="badge-neutral">${uBadge}</span> ${ambBadge}${gapBadge}</h4>
+              <h4>Site ${siteObj.site} ${statusBadge} ${ambBadge}</h4>
               <div class="detail-meta">
-                ${siteObj.isGap ? `Gap Prob.=${siteObj.gapPP.toFixed(4)}` : `Posterior Prob.=${siteObj.mlPP.toFixed(4)}`}
-                · Gap: <span class="mono">${siteObj.gapPP.toFixed(3)}</span>
-                · H: <span class="mono">${siteObj.entropy.toFixed(2)}</span> bits
+                ${siteObj.isGap
+                  ? `Gap Prob.=${siteObj.gapPP.toFixed(4)} (binary JC2 model) · Conditional H: <span class="mono">${siteObj.entropy.toFixed(2)}</span> bits`
+                  : `Posterior Prob.=${siteObj.mlPP.toFixed(4)} · Gap: <span class="mono">${siteObj.gapPP.toFixed(3)}</span> · H: <span class="mono">${siteObj.entropy.toFixed(2)}</span> bits`
+                }
               </div>
             </div>
           </div>
@@ -396,7 +424,7 @@
             <button type="button" class="btn btn-subtle btn-xs" id="btn-next-ambig" title="Next ambiguous site">Ambig →</button>
           </div>
         </div>
-        <div class="dist-list">${barsHtml}</div>
+        ${barsSectionHtml}
       `;
 
       host.querySelector("#btn-map-site-tree")?.addEventListener("click", () => {

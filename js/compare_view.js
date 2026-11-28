@@ -125,24 +125,40 @@
         alphabet: state.alphabet,
       });
       if (!analysis) return `<div class="muted">No probability data for ${esc(entityId)}.</div>`;
-      const dist = Analysis.getSiteDistribution(analysis, site).slice(0, 6);
-      const rowsHtml = dist
-        .map((item) => {
-          const pct = (item.prob * 100).toFixed(1);
-          const col = item.isGap ? "#94a3b8" : GeneticCode.getResidueColor(item.state, state.alphabet);
-          return `
-            <div class="dist-row">
-              <div class="dist-state mono">${esc(item.state)}</div>
-              <div class="dist-track">
-                <div class="dist-fill" style="width:${Math.max(0.5, item.prob * 100).toFixed(2)}%;background:${col}"></div>
-                <div class="dist-thresh" style="left:${(state.minProb * 100).toFixed(1)}%"></div>
-              </div>
-              <div class="dist-prob mono">${item.prob.toFixed(3)} <span class="muted">(${pct}%)</span></div>
+      const siteObj = analysis.sites[site - 1];
+      const dist = Analysis.getSiteDistribution(analysis, site);
+      const gapItem = dist.find((d) => d.isGap);
+      const charItems = dist.filter((d) => !d.isGap);
+
+      const renderRow = (item, threshVal) => {
+        const pct = (item.prob * 100).toFixed(1);
+        const col = item.isGap ? "#64748b" : GeneticCode.getResidueColor(item.state, state.alphabet);
+        const lbl = item.isGap ? `Gap (${item.state})` : item.state;
+        return `
+          <div class="dist-row">
+            <div class="dist-state mono">${esc(lbl)}</div>
+            <div class="dist-track">
+              <div class="dist-fill" style="width:${Math.max(0.5, item.prob * 100).toFixed(2)}%;background:${col}"></div>
+              <div class="dist-thresh" style="left:${(threshVal * 100).toFixed(1)}%"></div>
             </div>
-          `;
-        })
-        .join("");
-      return `<h5>${esc(entityId)} <span class="badge-neutral">Ancestor</span></h5><div class="dist-list">${rowsHtml}</div>`;
+            <div class="dist-prob mono">${item.prob.toFixed(3)} <span class="muted">(${pct}%)</span></div>
+          </div>
+        `;
+      };
+
+      if (siteObj && siteObj.isGap) {
+        const gapBar = gapItem ? `<div class="dist-gap-box">${renderRow(gapItem, state.minGapProb)}</div>` : "";
+        const condRows = charItems.slice(0, 5).map((it) => renderRow(it, state.minProb)).join("");
+        return `
+          <h5>${esc(entityId)} <span class="tag-gap">Inferred Gap</span></h5>
+          ${gapBar}
+          <div class="dist-section-label">Conditional (if non-gap)</div>
+          <div class="dist-list is-conditional">${condRows}</div>
+        `;
+      }
+      const charRows = charItems.slice(0, 6).map((it) => renderRow(it, state.minProb)).join("");
+      const gapRow = gapItem && gapItem.prob >= 0.001 ? renderRow(gapItem, state.minGapProb) : "";
+      return `<h5>${esc(entityId)} <span class="badge-neutral">Ancestor</span></h5><div class="dist-list">${charRows}${gapRow}</div>`;
     }
 
     function renderSiteInspector() {

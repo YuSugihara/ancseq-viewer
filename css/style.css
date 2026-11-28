@@ -948,9 +948,23 @@ input[type="range"] { width: 92px; accent-color: var(--accent); cursor: pointer;
 .detail-nav { display: flex; gap: 4px; flex-wrap: wrap; }
 
 .dist-list { display: flex; flex-direction: column; gap: 6px; }
+.dist-list.is-conditional { opacity: 0.65; }
+.dist-gap-box {
+  padding: 7px 8px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sub);
+  border: 1px solid var(--border);
+}
+.dist-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  margin: 4px 0 6px;
+}
 .dist-row {
   display: grid;
-  grid-template-columns: 58px 1fr 98px;
+  grid-template-columns: 72px 1fr 98px;
   align-items: center;
   gap: 8px;
   font-size: 11.5px;
