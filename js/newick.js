@@ -286,6 +286,9 @@
     const allLeaves = asrTree.leaves.map((l) => l.id).sort();
     const bootLeaves = bootTree.leaves.map((l) => l.id).sort();
     if (allLeaves.length !== bootLeaves.length) return 0;
+    for (let i = 0; i < allLeaves.length; i++) {
+      if (allLeaves[i] !== bootLeaves[i]) return 0;
+    }
 
     const supportMap = new Map();
     for (const node of bootTree.internalNodes) {

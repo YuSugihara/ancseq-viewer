@@ -52,6 +52,15 @@
     return tokens;
   }
 
+  function normChain(c) {
+    return String(c ?? "").trim() || "A";
+  }
+
+  function atomResKey(atom) {
+    const ic = String(atom?.icode ?? "").trim();
+    return `${atom.resi}${ic}`;
+  }
+
   function parseStructureResidues(text, formatHint) {
     const isCif =
       formatHint === "cif" ||
@@ -61,20 +70,22 @@
     const chains = new Map();
     const seen = new Set();
 
-    function addResidue(chain, resi, aa1, resn, bfactor) {
-      const ch = chain || "A";
-      const key = `${ch}:${resi}`;
-      if (seen.has(key)) return;
-      seen.add(key);
+    function addResidue(chain, resi, iCode, aa1, resn, bfactor) {
+      const ch = normChain(chain);
+      const ic = String(iCode || "").trim();
+      const resKey = `${resi}${ic}`;
+      const seenKey = `${ch}:${resKey}`;
+      if (seen.has(seenKey)) return;
+      seen.add(seenKey);
       if (!chains.has(ch)) chains.set(ch, []);
-      chains.get(ch).push({ chain: ch, resi, aa1, resn, bfactor });
+      chains.get(ch).push({ chain: ch, resi, iCode: ic, resKey, aa1, resn, bfactor });
     }
 
     if (isCif) {
       const lines = text.split(/\r?\n/);
       let inAtomLoop = false;
       const cols = [];
-      let idxGroup = -1, idxAtom = -1, idxAlt = -1, idxComp = -1, idxAsym = -1, idxSeq = -1, idxB = -1;
+      let idxGroup = -1, idxAtom = -1, idxAlt = -1, idxComp = -1, idxAsym = -1, idxSeq = -1, idxIns = -1, idxB = -1;
 
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i].trim();
@@ -97,6 +108,7 @@
           else if (line === "_atom_site.auth_comp_id" || (line === "_atom_site.label_comp_id" && idxComp < 0)) idxComp = idx;
           else if (line === "_atom_site.auth_asym_id" || (line === "_atom_site.label_asym_id" && idxAsym < 0)) idxAsym = idx;
           else if (line === "_atom_site.auth_seq_id" || (line === "_atom_site.label_seq_id" && idxSeq < 0)) idxSeq = idx;
+          else if (line === "_atom_site.pdbx_PDB_ins_code") idxIns = idx;
           else if (line === "_atom_site.B_iso_or_equiv") idxB = idx;
           continue;
         }
@@ -107,40 +119,48 @@
         if (inAtomLoop && idxAtom >= 0 && idxSeq >= 0 && idxComp >= 0) {
           const tok = parseCifLineTokens(line);
           if (tok.length < cols.length) continue;
-          if (idxGroup >= 0 && tok[idxGroup] !== "ATOM") continue;
+          const resn = tok[idxComp].toUpperCase();
+          if (idxGroup >= 0) {
+            const grp = tok[idxGroup];
+            if (grp !== "ATOM" && !(grp === "HETATM" && (resn === "MSE" || resn === "SEC"))) continue;
+          }
           if (tok[idxAtom] !== "CA") continue;
           if (idxAlt >= 0 && tok[idxAlt] !== "." && tok[idxAlt] !== "?" && tok[idxAlt] !== "A") continue;
           const resi = parseInt(tok[idxSeq], 10);
           if (!Number.isFinite(resi)) continue;
-          const resn = tok[idxComp].toUpperCase();
           const aa1 = AA3_TO_1[resn];
           if (!aa1) continue;
           const chain = idxAsym >= 0 ? tok[idxAsym] : "A";
+          const iCode = idxIns >= 0 && tok[idxIns] !== "." && tok[idxIns] !== "?" ? tok[idxIns] : "";
           const bf = idxB >= 0 ? parseFloat(tok[idxB]) : 0;
-          addResidue(chain, resi, aa1, resn, Number.isFinite(bf) ? bf : 0);
+          addResidue(chain, resi, iCode, aa1, resn, Number.isFinite(bf) ? bf : 0);
         }
       }
     } else {
       const lines = text.split(/\r?\n/);
       for (const line of lines) {
-        if (!line.startsWith("ATOM  ")) continue;
+        const isAtom = line.startsWith("ATOM  ");
+        const isHet = line.startsWith("HETATM");
+        if (!isAtom && !isHet) continue;
+        const resn = line.slice(17, 20).trim().toUpperCase();
+        if (isHet && resn !== "MSE" && resn !== "SEC") continue;
         const atomName = line.slice(12, 16).trim();
         if (atomName !== "CA") continue;
         const altLoc = line[16];
         if (altLoc && altLoc !== " " && altLoc !== "A") continue;
-        const resn = line.slice(17, 20).trim().toUpperCase();
         const aa1 = AA3_TO_1[resn];
         if (!aa1) continue;
-        const chain = line[21].trim() || "A";
+        const chain = normChain(line[21]);
         const resi = parseInt(line.slice(22, 26).trim(), 10);
         if (!Number.isFinite(resi)) continue;
+        const iCode = (line[26] || "").trim();
         const bf = parseFloat(line.slice(60, 66).trim());
-        addResidue(chain, resi, aa1, resn, Number.isFinite(bf) ? bf : 0);
+        addResidue(chain, resi, iCode, aa1, resn, Number.isFinite(bf) ? bf : 0);
       }
     }
 
     for (const arr of chains.values()) {
-      arr.sort((a, b) => a.resi - b.resi);
+      arr.sort((a, b) => a.resi - b.resi || a.iCode.localeCompare(b.iCode));
     }
     return { format: isCif ? "cif" : "pdb", chains };
   }
@@ -265,16 +285,16 @@
     const pdbToAaSite = new Map();
     const aaSiteToPdb = new Map();
     const resiInfo = new Map();
-    for (const r of chainResidues) resiInfo.set(r.resi, r);
+    for (const r of chainResidues) resiInfo.set(r.resKey, r);
 
     for (const [pdbIdx, tgtIdx] of best.pairs) {
       const res = chainResidues[pdbIdx];
       const aaSite = best.target.alnSites[tgtIdx];
       const alnSite = alphabet === "DNA" ? (aaSite - 1) * 3 + 1 : aaSite;
-      pdbToAaSite.set(res.resi, aaSite);
-      aaSiteToPdb.set(aaSite, res.resi);
-      pdbToAln.set(res.resi, alnSite);
-      alnToPdb.set(alnSite, res.resi);
+      pdbToAaSite.set(res.resKey, aaSite);
+      aaSiteToPdb.set(aaSite, res.resKey);
+      pdbToAln.set(res.resKey, alnSite);
+      alnToPdb.set(alnSite, res.resKey);
     }
 
     const identity = chainResidues.length > 0 ? best.matches / chainResidues.length : 0;
@@ -619,10 +639,19 @@
       }
     }
 
-    function focusResidue(resi) {
-      if (!state.viewer || resi === undefined) return;
+    function resSelForKey(chain, resKey) {
+      const info = state.mapping?.resiInfo?.get(resKey);
+      if (info) {
+        return info.iCode ? { chain, resi: info.resi, icode: info.iCode } : { chain, resi: info.resi };
+      }
+      const num = parseInt(resKey, 10);
+      return Number.isFinite(num) ? { chain, resi: num } : { chain };
+    }
+
+    function focusResidue(resKey) {
+      if (!state.viewer || resKey === undefined || resKey === null) return;
       try {
-        state.viewer.zoomTo({ chain: state.chainId, resi }, 350);
+        state.viewer.zoomTo(resSelForKey(state.chainId, resKey), 350);
         state.viewer.render();
       } catch (_e) {}
     }
@@ -653,7 +682,7 @@
       const siteObj = aaSite && nodeAnalysis ? nodeAnalysis.sites[aaSite - 1] : null;
 
       if (!aaSite || !siteObj) {
-        const pdbTxt = resInfo ? `${esc(resInfo.resn)} ${resInfo.resi}` : resi !== undefined ? `PDB #${resi}` : `Aln site #${pinnedAaSite}`;
+        const pdbTxt = resInfo ? `${esc(resInfo.resn)} ${esc(resInfo.resKey || resInfo.resi)}` : resi !== undefined ? `PDB #${esc(resi)}` : `Aln site #${pinnedAaSite}`;
         card.innerHTML = `
           <span class="str-insp-status ${isHover ? "is-hover" : "is-pinned"}">${isHover ? "Hovering 3D" : "Pinned site"}</span>
           <div class="muted small-note"><strong>${pdbTxt}</strong> is unmapped in the alignment (${esc(state.structureName || "")}). Click a mapped residue or chip below to inspect ASR probabilities.</div>
@@ -668,7 +697,7 @@
       const seqPosTxt = siteObj.ungappedPos ? ` · ${esc(state.selectedNodeId)} #${siteObj.ungappedPos}` : " · Gap";
       const refTxt = refEntry && refEntry.refPos ? ` · Ref #${refEntry.refPos}` : "";
       const plddtVal = resInfo ? resInfo.bfactor.toFixed(1) : atomMeta ? (atomMeta.b || 0).toFixed(1) : null;
-      const pdbLabel = resInfo ? `${esc(resInfo.resn)} ${resInfo.resi}` : resi !== undefined ? `PDB #${resi}` : "Unmapped to 3D";
+      const pdbLabel = resInfo ? `${esc(resInfo.resn)} ${esc(resInfo.resKey || resInfo.resi)}` : resi !== undefined ? `PDB #${esc(resi)}` : "Unmapped to 3D";
 
       const mut = resi !== undefined ? state.cachedMutByResi.get(resi) : null;
       const sw = resi !== undefined ? state.cachedSwapByResi.get(resi) : null;
@@ -781,12 +810,12 @@
         }
         title = `Uncertain / Ambiguous (${uncertain.length})`;
         emptyMsg = `${esc(state.selectedNodeId || "Selected node")} has no ambiguous or low-confidence (< 0.80) residues mapped on 3D.`;
-        items = uncertain.slice(0, 48).map(({ resi, s }) => ({
-          resi,
+        items = uncertain.slice(0, 48).map(({ resi: rKey, s }) => ({
+          resi: rKey,
           aaSite: s.site,
           cls: s.mlPP < 0.50 ? "is-low" : "",
-          label: `#${resi} ${s.mlState} (${s.mlPP.toFixed(2)})`,
-          title: `PDB ${resi} · Aln #${s.site}: ML ${s.mlState} (${s.mlPP.toFixed(3)}), 2nd ${s.secondState} (${s.secondPP.toFixed(3)})`,
+          label: `#${rKey} ${s.mlState} (${s.mlPP.toFixed(2)})`,
+          title: `PDB ${rKey} · Aln #${s.site}: ML ${s.mlState} (${s.mlPP.toFixed(3)}), 2nd ${s.secondState} (${s.secondPP.toFixed(3)})`,
         }));
       }
 
@@ -794,7 +823,7 @@
         ? `<div class="str-hotspot-chips">${items
             .map(
               (it) =>
-                `<button type="button" class="str-hotspot-chip ${it.cls} ${it.aaSite === pinnedAaSite ? "is-active" : ""}" data-resi="${it.resi}" data-aasite="${it.aaSite}" title="${esc(it.title)}">${esc(it.label)}</button>`
+                `<button type="button" class="str-hotspot-chip ${it.cls} ${it.aaSite === pinnedAaSite ? "is-active" : ""}" data-reskey="${esc(it.resi)}" data-aasite="${it.aaSite}" title="${esc(it.title)}">${esc(it.label)}</button>`
             )
             .join("")}</div>`
         : `<div class="muted small-note">${emptyMsg}</div>`;
@@ -806,13 +835,13 @@
 
       host.querySelectorAll(".str-hotspot-chip").forEach((btn) => {
         btn.addEventListener("click", () => {
-          const resi = parseInt(btn.dataset.resi, 10);
+          const rKey = btn.dataset.reskey;
           const aaSite = parseInt(btn.dataset.aasite, 10);
           if (state.callbacks.onSelectSite && Number.isFinite(aaSite)) {
             state.callbacks.onSelectSite(toGlobalSite(aaSite));
           }
-          if (Number.isFinite(resi)) {
-            focusResidue(resi);
+          if (rKey) {
+            focusResidue(rKey);
           }
         });
       });
@@ -912,6 +941,10 @@
       if (doReload) {
         viewer.clear();
         viewer.addModel(state.rawText, state.parsed.format);
+        const modelAtoms = viewer.selectedAtoms({});
+        for (let i = 0; i < modelAtoms.length; i++) {
+          if (!String(modelAtoms[i].chain || "").trim()) modelAtoms[i].chain = "A";
+        }
         state.needsModelLoad = false;
       }
 
@@ -926,17 +959,18 @@
       const targetChain = state.chainId;
 
       const colorFunc = (atom) => {
-        if ((atom.chain || "A") !== targetChain) return neutralCol;
+        if (normChain(atom.chain) !== targetChain) return neutralCol;
         if (state.colorMode === "plddt") return plddtColor(atom.b || 0);
         if (!mapping) return neutralCol;
-        const aaSite = mapping.pdbToAaSite.get(atom.resi);
+        const rKey = atomResKey(atom);
+        const aaSite = mapping.pdbToAaSite.get(rKey);
         if (!aaSite) return neutralCol;
 
         if (state.colorMode === "mutations") {
-          return mutByResi.has(atom.resi) ? mutCol : neutralCol;
+          return mutByResi.has(rKey) ? mutCol : neutralCol;
         }
         if (state.colorMode === "altall") {
-          return swapByResi.has(atom.resi) ? swapCol : neutralCol;
+          return swapByResi.has(rKey) ? swapCol : neutralCol;
         }
         if (nodeAnalysis) {
           const siteObj = nodeAnalysis.sites[aaSite - 1];
@@ -958,64 +992,66 @@
 
       // Stick sidechains & labels for highlighted mutations / AltAll swaps
       if (state.colorMode === "mutations" && mutByResi.size > 0) {
-        const resiList = Array.from(mutByResi.keys());
-        viewer.addStyle({ chain: targetChain, resi: resiList }, { stick: { color: mutCol, radius: 0.22 } });
-        if (state.showLabels) {
-          for (const [resi, m] of mutByResi.entries()) {
-            viewer.addLabel(`${m.ancState}${resi}${m.descState}`, {
+        for (const [rKey, m] of mutByResi.entries()) {
+          const sel = resSelForKey(targetChain, rKey);
+          viewer.addStyle(sel, { stick: { color: mutCol, radius: 0.22 } });
+          if (state.showLabels) {
+            viewer.addLabel(`${m.ancState}${rKey}${m.descState}`, {
               fontSize: 11,
               backgroundColor: "rgba(15, 23, 42, 0.84)",
               fontColor: "#e0e7ff",
               borderRadius: 4,
               padding: 3,
-            }, { chain: targetChain, resi, atom: "CA" });
+            }, { ...sel, atom: "CA" });
           }
         }
       } else if (state.colorMode === "altall" && swapByResi.size > 0) {
-        const resiList = Array.from(swapByResi.keys());
-        viewer.addStyle({ chain: targetChain, resi: resiList }, { stick: { color: swapCol, radius: 0.22 } });
-        if (state.showLabels) {
-          for (const [resi, sw] of swapByResi.entries()) {
-            viewer.addLabel(`${sw.mlState}${resi}${sw.altState}`, {
+        for (const [rKey, sw] of swapByResi.entries()) {
+          const sel = resSelForKey(targetChain, rKey);
+          viewer.addStyle(sel, { stick: { color: swapCol, radius: 0.22 } });
+          if (state.showLabels) {
+            viewer.addLabel(`${sw.mlState}${rKey}${sw.altState}`, {
               fontSize: 11,
               backgroundColor: "rgba(15, 23, 42, 0.84)",
               fontColor: "#fef3c7",
               borderRadius: 4,
               padding: 3,
-            }, { chain: targetChain, resi, atom: "CA" });
+            }, { ...sel, atom: "CA" });
           }
         }
       }
 
       // Highlight currently selected alignment site on 3D structure
       const pinnedAaSite = toAaSite(state.selectedSite);
-      const selResi = mapping ? mapping.aaSiteToPdb.get(pinnedAaSite) : undefined;
-      if (state.highlightSelected && selResi !== undefined) {
+      const selResKey = mapping ? mapping.aaSiteToPdb.get(pinnedAaSite) : undefined;
+      if (state.highlightSelected && selResKey !== undefined) {
+        const pinSel = resSelForKey(targetChain, selResKey);
         viewer.addStyle(
-          { chain: targetChain, resi: selResi },
+          pinSel,
           { stick: { color: "#14b8a6", radius: 0.28 }, sphere: { color: "#14b8a6", radius: 0.55, opacity: 0.85 } }
         );
         if (state.showLabels) {
           const siteObj = nodeAnalysis?.sites[pinnedAaSite - 1];
-          const lblTxt = siteObj ? `Aln ${pinnedAaSite}: ${siteObj.mlState} (${siteObj.mlPP.toFixed(2)})` : `PDB #${selResi}`;
+          const lblTxt = siteObj ? `Aln ${pinnedAaSite}: ${siteObj.mlState} (${siteObj.mlPP.toFixed(2)})` : `PDB #${selResKey}`;
           viewer.addLabel(lblTxt, {
             fontSize: 11,
             backgroundColor: "rgba(15, 118, 110, 0.92)",
             fontColor: "#ffffff",
             borderRadius: 4,
             padding: 4,
-          }, { chain: targetChain, resi: selResi, atom: "CA" });
+          }, { ...pinSel, atom: "CA" });
         }
       }
 
       viewer.setHoverable({}, true, (atom) => {
         if (!atom) return;
-        const ch = atom.chain || "A";
-        const key = `${ch}:${atom.resi}`;
+        const ch = normChain(atom.chain);
+        const rKey = atomResKey(atom);
+        const key = `${ch}:${rKey}`;
         if (key === state.lastHoveredKey) return;
         state.lastHoveredKey = key;
-        state.hoveredResi = ch === targetChain ? atom.resi : null;
-        if (els.readout) els.readout.innerHTML = formatReadout(atom.resi, ch, atom.resn, atom.b);
+        state.hoveredResi = ch === targetChain ? rKey : null;
+        if (els.readout) els.readout.innerHTML = formatReadout(rKey, ch, atom.resn, atom.b);
         renderInspector(state.hoveredResi, true, atom);
       }, () => {
         state.lastHoveredKey = null;
@@ -1025,8 +1061,8 @@
       });
 
       viewer.setClickable({}, true, (atom) => {
-        if (!atom || !mapping || (atom.chain || "A") !== targetChain) return;
-        const aaSite = mapping.pdbToAaSite.get(atom.resi);
+        if (!atom || !mapping || normChain(atom.chain) !== targetChain) return;
+        const aaSite = mapping.pdbToAaSite.get(atomResKey(atom));
         if (aaSite && state.callbacks.onSelectSite) {
           state.callbacks.onSelectSite(toGlobalSite(aaSite));
         }

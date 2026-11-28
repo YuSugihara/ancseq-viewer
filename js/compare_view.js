@@ -334,6 +334,11 @@
         (!cmp.descIsExtant ? `<button type="button" class="btn btn-subtle btn-xs" id="cmp-inspect-desc">Inspect ${esc(cmp.descId)}</button>` : "") +
         (state.hasStructure ? `<button type="button" class="btn btn-accent-outline btn-xs" id="cmp-view-3d">View on 3D ↗</button>` : "");
 
+      const indelPills = cmp.isDirected
+        ? `<span class="cmp-pill">Insertions: <strong>${cmp.counts.insertions}</strong></span>
+           <span class="cmp-pill">Deletions: <strong>${cmp.counts.deletions}</strong></span>`
+        : `<span class="cmp-pill" title="Pair is not ancestor→descendant, so indel polarity is undirected">INDELs (undirected): <strong>${cmp.counts.indels}</strong></span>`;
+
       els.summaryHost.innerHTML = `
         <div class="cmp-path-line" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <span><strong>Path:</strong> <span class="mono">${esc(pathStr)}</span></span>
@@ -343,8 +348,7 @@
           <span class="cmp-pill">Total changes: <strong>${cmp.counts.total}</strong></span>
           <span class="cmp-pill">Substitutions: <strong>${cmp.counts.substitutions}</strong></span>
           ${synPart}
-          <span class="cmp-pill">Insertions: <strong>${cmp.counts.insertions}</strong></span>
-          <span class="cmp-pill">Deletions: <strong>${cmp.counts.deletions}</strong></span>
+          ${indelPills}
           <span class="cmp-pill">High conf (Prob. ≥ 0.80): <strong>${cmp.counts.highConf}</strong></span>
         </div>
       `;
@@ -375,9 +379,14 @@
         { key: "change", label: "Change", num: false },
         ...(isCodon ? [{ key: "aaChange", label: "AA Change", num: false }] : []),
         { key: "type", label: "Type", num: false },
-        { key: "ancPP", label: "Anc Prob.", num: true },
-        { key: "descPP", label: "Desc Prob.", num: true },
-        { key: "minPP", label: "Lower of anc/desc", tip: "Lower posterior probability between ancestor and descendant: min(Anc Prob., Desc Prob.)", num: true },
+        { key: "ancPP", label: cmp.isDirected ? "Anc Prob." : "From Prob.", num: true },
+        { key: "descPP", label: cmp.isDirected ? "Desc Prob." : "To Prob.", num: true },
+        {
+          key: "minPP",
+          label: cmp.isDirected ? "Lower of anc/desc" : "Lower of pair",
+          tip: "Lower posterior probability between the two compared nodes",
+          num: true,
+        },
       ];
 
       const ths = cols
@@ -403,11 +412,13 @@
                     ? "tag-ins"
                     : m.type === "deletion"
                       ? "tag-del"
-                      : m.synStatus === "nonsynonymous"
-                        ? "tag-nonsyn"
-                        : m.synStatus === "synonymous"
-                          ? "tag-syn"
-                          : "tag-sub";
+                      : m.type === "indel"
+                        ? "tag-indel"
+                        : m.synStatus === "nonsynonymous"
+                          ? "tag-nonsyn"
+                          : m.synStatus === "synonymous"
+                            ? "tag-syn"
+                            : "tag-sub";
                 const typeLbl = m.synStatus ? `${m.type} (${m.synStatus})` : m.type;
                 const aaCell = isCodon
                   ? `<td class="mono">${m.ancAA && m.descAA ? `${esc(m.ancAA)} → ${esc(m.descAA)}` : "—"}</td>`

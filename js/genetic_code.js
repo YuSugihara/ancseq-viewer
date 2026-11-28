@@ -129,12 +129,13 @@
   }
 
   // Unified 4-bin colorblind-friendly Posterior Probability scale (matching Site Plot & Tree)
+  const PP_EPS = 1e-12;
   function confidenceBandColor(pp) {
     if (pp === null || pp === undefined || Number.isNaN(pp)) return "#94a3b8";
-    if (pp >= 0.90) return "#0f766e"; // Deep Teal
-    if (pp >= 0.80) return "#0284c7"; // Sky Blue
-    if (pp >= 0.50) return "#d97706"; // Warm Amber
-    return "#dc2626";                 // Crimson
+    if (pp + PP_EPS >= 0.90) return "#0f766e"; // Deep Teal
+    if (pp + PP_EPS >= 0.80) return "#0284c7"; // Sky Blue
+    if (pp + PP_EPS >= 0.50) return "#d97706"; // Warm Amber
+    return "#dc2626";                          // Crimson
   }
 
   function confidenceColor(pp) {
@@ -142,9 +143,9 @@
   }
 
   function confidenceLabel(pp) {
-    if (pp >= 0.90) return "Very high (≥0.90)";
-    if (pp >= 0.80) return "High (0.80–0.90)";
-    if (pp >= 0.50) return "Moderate (0.50–0.80)";
+    if (pp + PP_EPS >= 0.90) return "Very high (≥0.90)";
+    if (pp + PP_EPS >= 0.80) return "High (0.80–0.90)";
+    if (pp + PP_EPS >= 0.50) return "Moderate (0.50–0.80)";
     return "Low (<0.50)";
   }
 

@@ -11,6 +11,7 @@
     : root.AncseqViewer.Newick;
 
   const AA_TRANSLATION_STATES = GeneticCode.AMINO_ACIDS.concat(["*"]);
+  const PROB_EPS = 1e-12;
 
   function getAvailableAlphabets(dataset) {
     if (!dataset) return [];
@@ -84,7 +85,7 @@
       const codons = GeneticCode.CODONS;
       const nStates = codons.length; // 64
       const stride = nStates + 1;
-      const out = new Float32Array(nCodons * stride);
+      const out = new Float64Array(nCodons * stride);
 
       // Map nucleotide column indices in dataset.states (usually A,C,G,T)
       const nucIdx = {};
@@ -145,7 +146,7 @@
       );
       const nStates = aaStates.length; // 21 (20 AAs + *)
       const stride = nStates + 1;
-      const out = new Float32Array(nSites * stride);
+      const out = new Float64Array(nSites * stride);
 
       for (let s = 0; s < nSites; s++) {
         const cOff = s * codonMat.stride;
@@ -226,10 +227,11 @@
       if (bestPP < 0) bestPP = 0;
       if (secondPP < 0) secondPP = 0;
 
-      const isGap = gapPP > minGapProb;
-      const mlState = isGap ? gapLabel : states[bestIdx];
-      const secondState = secondIdx >= 0 ? states[secondIdx] : "";
-      const isAmbiguous = !isGap && secondPP >= minProb;
+      const isMissing = bestPP <= PROB_EPS && gapPP <= PROB_EPS;
+      const isGap = !isMissing && gapPP > minGapProb + PROB_EPS;
+      const mlState = isMissing ? "X" : isGap ? gapLabel : states[bestIdx];
+      const secondState = !isMissing && secondIdx >= 0 ? states[secondIdx] : "";
+      const isAmbiguous = !isMissing && !isGap && secondPP > minProb + PROB_EPS;
 
       if (isGap) {
         gapCount++;
@@ -238,8 +240,8 @@
         ungappedPos++;
         nonGapCount++;
         sumPP += bestPP;
-        if (bestPP >= 0.80) countGe80++;
-        if (bestPP >= 0.90) countGe90++;
+        if (bestPP + PROB_EPS >= 0.80) countGe80++;
+        if (bestPP + PROB_EPS >= 0.90) countGe90++;
         if (isAmbiguous) ambiguousCount++;
         seqWithGaps.push(mlState);
         seqUngapped.push(mlState);
@@ -249,12 +251,13 @@
         site: i + 1,
         ungappedPos: isGap ? null : ungappedPos,
         mlState,
-        bestState: states[bestIdx],
+        bestState: isMissing ? "X" : states[bestIdx],
         mlPP: bestPP,
         secondState,
         secondPP,
         gapPP,
         isGap,
+        isMissing,
         isAmbiguous,
         entropy,
         offset: off,
@@ -350,6 +353,7 @@
     if (!analysis) return null;
 
     const swaps = [];
+    const stopCodonSites = [];
     const mlTokens = [];
     const altTokens = [];
     let mlSum = 0;
@@ -367,17 +371,34 @@
       nonGapCount++;
       mlTokens.push(s.mlState);
       mlSum += s.mlPP;
+      if (s.mlState === "*") stopCodonSites.push(s.site);
 
-      if (s.secondState && s.secondPP >= altAllThreshold) {
-        altTokens.push(s.secondState);
-        altSum += s.secondPP;
+      let altState = null;
+      let altPP = 0;
+      if (s.secondState && s.secondPP + PROB_EPS >= altAllThreshold) {
+        if (analysis.summary.alphabet === "AA" && s.secondState === "*") {
+          const dist = getSiteDistribution(analysis, s.site);
+          const fallback = dist.find((d) => !d.isGap && d.state !== "*" && d.state !== s.mlState);
+          if (fallback && fallback.prob + PROB_EPS >= altAllThreshold) {
+            altState = fallback.state;
+            altPP = fallback.prob;
+          }
+        } else {
+          altState = s.secondState;
+          altPP = s.secondPP;
+        }
+      }
+
+      if (altState) {
+        altTokens.push(altState);
+        altSum += altPP;
         swaps.push({
           site: s.site,
           ungappedPos: s.ungappedPos,
           mlState: s.mlState,
           mlPP: s.mlPP,
-          altState: s.secondState,
-          altPP: s.secondPP,
+          altState,
+          altPP,
         });
       } else {
         altTokens.push(s.mlState);
@@ -398,6 +419,7 @@
       mlMeanPP: nonGapCount > 0 ? mlSum / nonGapCount : 0,
       altMeanPP: nonGapCount > 0 ? altSum / nonGapCount : 0,
       swaps,
+      stopCodonSites,
     };
   }
 
@@ -446,11 +468,20 @@
     if (!anc || !desc) return null;
 
     const path = Newick.findPathBetween(dataset.tree, ancId, descId);
+    const isDirected = !!(path && path.isDirectDescendant);
+    const isMissingOrUnknown = (siteObj) => {
+      if (!siteObj || siteObj.isMissing) return true;
+      if (siteObj.isGap) return false;
+      const st = siteObj.mlState || "";
+      if (alpha === "AA") return st === "X" || st === "?";
+      return /[NX?.\-~!]/.test(st);
+    };
     const n = Math.min(anc.sites.length, desc.sites.length);
     const mutations = [];
     let subCount = 0;
     let insCount = 0;
     let delCount = 0;
+    let indelCount = 0;
     let nonsynCount = 0;
     let synCount = 0;
     let highConfCount = 0;
@@ -458,15 +489,21 @@
     for (let i = 0; i < n; i++) {
       const a = anc.sites[i];
       const d = desc.sites[i];
+      if (isMissingOrUnknown(a) || isMissingOrUnknown(d)) continue;
       if (a.mlState === d.mlState) continue;
 
       let type = "substitution";
-      if (a.isGap && !d.isGap) {
-        type = "insertion";
-        insCount++;
-      } else if (!a.isGap && d.isGap) {
-        type = "deletion";
-        delCount++;
+      if (a.isGap !== d.isGap) {
+        if (!isDirected) {
+          type = "indel";
+          indelCount++;
+        } else if (a.isGap && !d.isGap) {
+          type = "insertion";
+          insCount++;
+        } else {
+          type = "deletion";
+          delCount++;
+        }
       } else {
         subCount++;
       }
@@ -490,7 +527,7 @@
         a.isGap ? a.gapPP : a.mlPP,
         d.isGap ? d.gapPP : d.mlPP
       );
-      if (minPP >= 0.80) highConfCount++;
+      if (minPP + PROB_EPS >= 0.80) highConfCount++;
 
       mutations.push({
         site: i + 1,
@@ -513,6 +550,7 @@
       descId,
       ancIsExtant: anc.isExtant,
       descIsExtant: desc.isExtant,
+      isDirected,
       alphabet: alpha,
       path,
       mutations,
@@ -521,6 +559,7 @@
         substitutions: subCount,
         insertions: insCount,
         deletions: delCount,
+        indels: insCount + delCount + indelCount,
         nonsynonymous: nonsynCount,
         synonymous: synCount,
         highConf: highConfCount,

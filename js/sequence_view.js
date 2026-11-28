@@ -252,12 +252,16 @@
           .map((id) => `<option value="${esc(id)}" ${id === state.selectedNodeId ? "selected" : ""}>${esc(id)}</option>`)
           .join("");
         const mlHdr = `>${altResult.nodeId}_ML alphabet=${altResult.alphabet} meanPP=${altResult.mlMeanPP.toFixed(4)} minGapProb=${state.minGapProb.toFixed(2)}`;
+        const stopWarn = altResult.stopCodonSites && altResult.stopCodonSites.length > 0
+          ? `<span class="badge-warn" title="Stop codons (*) at alignment site(s): ${altResult.stopCodonSites.join(", ")}">⚠ ${altResult.stopCodonSites.length} stop codon${altResult.stopCodonSites.length === 1 ? "" : "s"} in ML (skipped in AltAll)</span>`
+          : "";
         els.nodeBanner.innerHTML = `
           <div class="seq-banner-left">
             <span class="seq-banner-node-lbl">Order Sequence:</span>
             <select id="seq-node-select" class="select-compact kpi-node-select" style="width:auto" aria-label="Select ancestral node">${nodeOpts}</select>
             <span class="meta-badge">${treeNode ? `${treeNode.leafCount} tips` : ""} · ${altResult.ungappedLength} residues</span>
-            <span class="seq-banner-bridge">${analysis.summary.ambiguousCount} ambiguous (≥ ${state.minProb.toFixed(2)}) → <strong>${altResult.swaps.length}</strong> swapped in AltAll (≥ ${state.altAllThreshold.toFixed(2)})</span>
+            <span class="seq-banner-bridge">${analysis.summary.ambiguousCount} ambiguous (&gt; ${state.minProb.toFixed(2)}) → <strong>${altResult.swaps.length}</strong> swapped in AltAll (≥ ${state.altAllThreshold.toFixed(2)})</span>
+            ${stopWarn}
           </div>
           <div class="seq-fasta-preview" title="ML FASTA header preview">${esc(mlHdr)}</div>
         `;

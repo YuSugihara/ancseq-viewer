@@ -340,8 +340,8 @@
             const syn = mut.synStatus ? ` (${mut.synStatus})` : "";
             setHoverBar(
               `<strong>Site ${sm.site} Transition:</strong> ` +
-                `<code>${esc(mut.fromState)}</code> (${node.parent.id}, ${mut.fromProb.toFixed(3)}) → ` +
-                `<code>${esc(mut.toState)}</code> (${node.id}, ${mut.isExtant ? "extant" : mut.toProb.toFixed(3)})${syn}`
+                `<code>${esc(mut.fromState)}</code> (${esc(node.parent.id)}, ${mut.fromProb.toFixed(3)}) → ` +
+                `<code>${esc(mut.toState)}</code> (${esc(node.id)}, ${mut.isExtant ? "extant" : mut.toProb.toFixed(3)})${esc(syn)}`
             );
           } else {
             const hint = state.activeTab === "compare"

@@ -124,7 +124,7 @@
         <div class="kpi-card">
           <span class="kpi-lbl">Ambiguous Sites</span>
           <strong class="kpi-val mono">${s.ambiguousCount}</strong>
-          <span class="kpi-sub">2nd state ≥ ${state.minProb.toFixed(2)}</span>
+          <span class="kpi-sub">2nd state &gt; ${state.minProb.toFixed(2)}</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-lbl">Ungapped Length</span>
@@ -313,11 +313,11 @@
         const uTxt = s.ungappedPos ? `Seq pos #${s.ungappedPos}` : "Inferred gap";
         const refEntry = state.refMap ? state.refMap[s.site - 1] : null;
         const refTxt = refEntry ? `<br>Ref (${esc(state.refSeqId)}): <code>${esc(refEntry.refState)}</code> ${refEntry.refPos ? `#${refEntry.refPos}` : "(gap)"}` : "";
-        const altTxt = !s.isGap && s.secondState ? `<br>2nd: <code>${s.secondState}</code> (${s.secondPP.toFixed(3)})` : "";
+        const altTxt = !s.isGap && s.secondState ? `<br>2nd: <code>${esc(s.secondState)}</code> (${s.secondPP.toFixed(3)})` : "";
         const gapTxt = `<br>Gap Prob.: ${s.gapPP.toFixed(3)}`;
         els.plotTooltip.innerHTML =
           `<strong>Aln site ${s.site}</strong> (${uTxt})<br>` +
-          `ML: <code>${s.mlState}</code> (${s.isGap ? `gap ${s.gapPP.toFixed(3)}` : s.mlPP.toFixed(3)})${altTxt}${s.isGap ? "" : gapTxt}${refTxt}`;
+          `ML: <code>${esc(s.mlState)}</code> (${s.isGap ? `gap ${s.gapPP.toFixed(3)}` : s.mlPP.toFixed(3)})${altTxt}${s.isGap ? "" : gapTxt}${refTxt}`;
         els.plotTooltip.hidden = false;
         const hostRect = host.getBoundingClientRect();
         const relX = evt.clientX - hostRect.left;

@@ -143,17 +143,28 @@
 
       const alignedRows = [];
       if (ds.extantSeqs.size > 0) {
+        const gapTok = state.alphabet === "CODON" ? "---" : "-";
         for (const leaf of order.leaves) {
           const toks = Analysis.getExtantAlignedStates(ds, leaf.id, state.alphabet);
-          if (!toks) continue;
-          const rowObj = {
-            id: leaf.id,
-            label: leaf.id,
-            isExtant: true,
-            isRef: false,
-            tokens: toks,
-            pps: null,
-          };
+          const rowObj = toks
+            ? {
+                id: leaf.id,
+                label: leaf.id,
+                isExtant: true,
+                isRef: false,
+                isMissingSeq: false,
+                tokens: toks,
+                pps: null,
+              }
+            : {
+                id: leaf.id,
+                label: `${leaf.id} (missing seq)`,
+                isExtant: true,
+                isRef: false,
+                isMissingSeq: true,
+                tokens: new Array(state.nSites).fill(gapTok),
+                pps: null,
+              };
           alignedRows.push(rowObj);
           if (state.showExtant) listRows.push(rowObj);
         }
@@ -201,9 +212,28 @@
       render();
     }
 
-    function drawCells(ctx, rows, refRow, startY, cw, ch, baseFont, pal, totalH) {
+    const MAX_CANVAS_PHYS_W = 8192;
+    const virtualWindows = new WeakMap();
+
+    function ensureCanvasStage(canvasEl, totalW, totalH) {
+      let stage = canvasEl.parentElement;
+      if (!stage || !stage.classList.contains("msa-canvas-stage")) {
+        stage = document.createElement("div");
+        stage.className = "msa-canvas-stage";
+        canvasEl.parentNode.insertBefore(stage, canvasEl);
+        stage.appendChild(canvasEl);
+      }
+      stage.style.position = "relative";
+      stage.style.width = `${totalW}px`;
+      stage.style.height = `${totalH}px`;
+      return stage;
+    }
+
+    function drawCells(ctx, rows, refRow, startY, cw, ch, baseFont, pal, totalH, cStart = 0, cEnd = state.nSites) {
       const nSites = state.nSites;
       const showLetters = cw >= 11;
+      const sliceX = cStart * cw;
+      const sliceW = Math.max(0, (cEnd - cStart) * cw);
       ctx.font = `${baseFont}px Menlo, Consolas, monospace`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -214,13 +244,13 @@
 
         if (row.isRef) {
           ctx.fillStyle = pal.refRowBg;
-          ctx.fillRect(0, y, nSites * cw, ch);
+          ctx.fillRect(sliceX, y, sliceW, ch);
         } else if (rIdx % 2 === 1) {
           ctx.fillStyle = pal.rowStripe;
-          ctx.fillRect(0, y, nSites * cw, ch);
+          ctx.fillRect(sliceX, y, sliceW, ch);
         }
 
-        for (let cIdx = 0; cIdx < nSites; cIdx++) {
+        for (let cIdx = cStart; cIdx < cEnd; cIdx++) {
           const tok = row.tokens[cIdx] || "-";
           const refTok = refRow.tokens[cIdx] || "-";
           const x = cIdx * cw;
@@ -270,27 +300,30 @@
           ctx.strokeStyle = pal.refLine;
           ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.moveTo(0, y + ch - 0.5);
-          ctx.lineTo(nSites * cw, y + ch - 0.5);
+          ctx.moveTo(sliceX, y + ch - 0.5);
+          ctx.lineTo(sliceX + sliceW, y + ch - 0.5);
           ctx.stroke();
         }
       }
 
-      if (state.selectedSite >= 1 && state.selectedSite <= nSites) {
-        const sx = (state.selectedSite - 1) * cw;
+      const selIdx = state.selectedSite - 1;
+      if (state.selectedSite >= 1 && state.selectedSite <= nSites && selIdx >= cStart && selIdx < cEnd) {
+        const sx = selIdx * cw;
         ctx.strokeStyle = pal.selBorder;
         ctx.lineWidth = 1.6;
         ctx.strokeRect(sx + 0.5, 0.5, cw - 1, totalH - 1);
       }
     }
 
-    function drawRuler(ctx, W, rulerH, cw, pal) {
+    function drawRuler(ctx, rulerH, cw, pal, cStart = 0, cEnd = state.nSites) {
+      const sliceX = cStart * cw;
+      const sliceW = Math.max(0, (cEnd - cStart) * cw);
       ctx.fillStyle = pal.rulerBg;
-      ctx.fillRect(0, 0, W, rulerH);
+      ctx.fillRect(sliceX, 0, sliceW, rulerH);
       ctx.strokeStyle = pal.rulerBorder;
       ctx.beginPath();
-      ctx.moveTo(0, rulerH - 0.5);
-      ctx.lineTo(W, rulerH - 0.5);
+      ctx.moveTo(sliceX, rulerH - 0.5);
+      ctx.lineTo(sliceX + sliceW, rulerH - 0.5);
       ctx.stroke();
 
       ctx.fillStyle = pal.rulerText;
@@ -298,11 +331,56 @@
       ctx.textBaseline = "middle";
       ctx.textAlign = "center";
       const tickStep = cw < 10 ? 20 : 10;
-      for (let s = 1; s <= state.nSites; s++) {
+      for (let s = cStart + 1; s <= cEnd; s++) {
         if (s === 1 || s % tickStep === 0) {
           ctx.fillText(String(s), (s - 0.5) * cw, rulerH / 2);
         }
       }
+    }
+
+    function renderWindowedCanvas(canvasEl, scrollContainer, totalW, totalH, dpr, cw, renderSliceFn, forceDraw) {
+      if (!canvasEl) return;
+      ensureCanvasStage(canvasEl, totalW, totalH);
+      const nSites = state.nSites;
+      const useVirtual = totalW * dpr > MAX_CANVAS_PHYS_W;
+      let cStart = 0;
+      let cEnd = nSites;
+      if (useVirtual && scrollContainer) {
+        const sLeft = scrollContainer.scrollLeft || 0;
+        const viewW = Math.max(500, scrollContainer.clientWidth || 800);
+        const prev = virtualWindows.get(canvasEl);
+        if (!forceDraw && prev && prev.totalW === totalW && prev.cw === cw) {
+          const leftMarginOk = prev.cStart === 0 || sLeft >= (prev.cStart + 4) * cw;
+          const rightMarginOk = prev.cEnd === nSites || sLeft + viewW <= (prev.cEnd - 4) * cw;
+          if (leftMarginOk && rightMarginOk) return;
+        }
+        const padCols = Math.max(20, Math.ceil((viewW * 0.5) / cw));
+        cStart = Math.max(0, Math.floor(sLeft / cw) - padCols);
+        cEnd = Math.min(nSites, Math.ceil((sLeft + viewW) / cw) + padCols);
+      }
+
+      const sliceLeft = cStart * cw;
+      const sliceW = useVirtual ? Math.max(cw, Math.ceil((cEnd - cStart) * cw)) : totalW;
+      canvasEl.width = Math.round(sliceW * dpr);
+      canvasEl.height = Math.round(totalH * dpr);
+      canvasEl.style.width = `${sliceW}px`;
+      canvasEl.style.height = `${totalH}px`;
+      canvasEl.style.position = "absolute";
+      canvasEl.style.left = `${sliceLeft}px`;
+      canvasEl.style.top = "0px";
+
+      const ctx = canvasEl.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, -sliceLeft * dpr, 0);
+      ctx.clearRect(sliceLeft, 0, sliceW, totalH);
+      renderSliceFn(ctx, cStart, cEnd);
+
+      virtualWindows.set(canvasEl, {
+        totalW,
+        cw,
+        cStart,
+        cEnd,
+        redraw: () => renderWindowedCanvas(canvasEl, scrollContainer, totalW, totalH, dpr, cw, renderSliceFn, false),
+      });
     }
 
     function renderAlignedMode(cw, ch, baseFont, pal) {
@@ -319,16 +397,19 @@
       // Header canvas: Ruler (24px) + Pinned Selected Ancestral Node Row (ch px)
       const hdrH = rulerH + ch;
       if (els.alignedHeaderCanvas) {
-        const hc = els.alignedHeaderCanvas;
-        hc.width = Math.round(W * dpr);
-        hc.height = Math.round(hdrH * dpr);
-        hc.style.width = `${W}px`;
-        hc.style.height = `${hdrH}px`;
-        const hctx = hc.getContext("2d");
-        hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        hctx.clearRect(0, 0, W, hdrH);
-        drawRuler(hctx, W, rulerH, cw, pal);
-        drawCells(hctx, [state.refRow], state.refRow, rulerH, cw, ch, baseFont, pal, hdrH);
+        renderWindowedCanvas(
+          els.alignedHeaderCanvas,
+          els.alignedScroll || els.alignedHeaderScroll,
+          W,
+          hdrH,
+          dpr,
+          cw,
+          (ctx, cStart, cEnd) => {
+            drawRuler(ctx, rulerH, cw, pal, cStart, cEnd);
+            drawCells(ctx, [state.refRow], state.refRow, rulerH, cw, ch, baseFont, pal, hdrH, cStart, cEnd);
+          },
+          true
+        );
       }
 
       if (els.alignedRefLabel) {
@@ -364,7 +445,7 @@
         els.alignedLabels.innerHTML = state.alignedRows
           .map(
             (r) =>
-              `<div class="msa-row-label is-extant" style="height:${ch}px;line-height:${ch}px" data-id="${esc(r.id)}" title="${esc(r.label)}">${esc(r.label)}</div>`
+              `<div class="msa-row-label is-extant${r.isMissingSeq ? " muted" : ""}" style="height:${ch}px;line-height:${ch}px" data-id="${esc(r.id)}" title="${esc(r.label)}">${esc(r.label)}</div>`
           )
           .join("");
         els.alignedLabels.querySelectorAll(".msa-row-label").forEach((div) => {
@@ -377,15 +458,18 @@
       // Body canvas (extant rows only, exact height = alignedRows.length * ch)
       const bodyH = state.alignedRows.length * ch;
       if (els.alignedCanvas) {
-        const bc = els.alignedCanvas;
-        bc.width = Math.round(W * dpr);
-        bc.height = Math.round(bodyH * dpr);
-        bc.style.width = `${W}px`;
-        bc.style.height = `${bodyH}px`;
-        const bctx = bc.getContext("2d");
-        bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        bctx.clearRect(0, 0, W, bodyH);
-        drawCells(bctx, state.alignedRows, state.refRow, 0, cw, ch, baseFont, pal, bodyH);
+        renderWindowedCanvas(
+          els.alignedCanvas,
+          els.alignedScroll,
+          W,
+          bodyH,
+          dpr,
+          cw,
+          (ctx, cStart, cEnd) => {
+            drawCells(ctx, state.alignedRows, state.refRow, 0, cw, ch, baseFont, pal, bodyH, cStart, cEnd);
+          },
+          true
+        );
       }
 
       if (els.alignedHeaderScroll && els.alignedScroll) {
@@ -408,6 +492,7 @@
               "msa-row-label",
               r.isRef ? "is-ref" : "",
               r.isExtant ? "is-extant" : "is-anc",
+              r.isMissingSeq ? "muted" : "",
             ].filter(Boolean).join(" ");
             return `<div class="${cls}" style="height:${ch}px;line-height:${ch}px" data-id="${esc(r.id)}" data-extant="${r.isExtant ? "1" : "0"}" title="${esc(r.label)}">${esc(r.label)}</div>`;
           })
@@ -426,17 +511,19 @@
       });
 
       const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const canvas = els.canvas;
-      canvas.width = Math.round(W * dpr);
-      canvas.height = Math.round(H * dpr);
-      canvas.style.width = `${W}px`;
-      canvas.style.height = `${H}px`;
-
-      const ctx = canvas.getContext("2d");
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, W, H);
-      drawRuler(ctx, W, rulerH, cw, pal);
-      drawCells(ctx, state.listRows, state.refRow, rulerH, cw, ch, baseFont, pal, H);
+      renderWindowedCanvas(
+        els.canvas,
+        els.scrollWrap,
+        W,
+        H,
+        dpr,
+        cw,
+        (ctx, cStart, cEnd) => {
+          drawRuler(ctx, rulerH, cw, pal, cStart, cEnd);
+          drawCells(ctx, state.listRows, state.refRow, rulerH, cw, ch, baseFont, pal, H, cStart, cEnd);
+        },
+        true
+      );
     }
 
     function render() {
@@ -465,7 +552,8 @@
       if (!canvasEl) return;
       const getCell = (evt) => {
         const rect = canvasEl.getBoundingClientRect();
-        const x = evt.clientX - rect.left;
+        const offsetLeft = parseFloat(canvasEl.style.left) || 0;
+        const x = evt.clientX - rect.left + offsetLeft;
         const y = evt.clientY - rect.top;
         const baseCell = ZOOM_CELL[state.zoomLevel] || ZOOM_CELL.normal;
         const cw = state.alphabet === "CODON" ? baseCell.cw * 2.2 : baseCell.cw;
@@ -506,12 +594,15 @@
       if (els.scrollWrap && els.labelList) {
         els.scrollWrap.addEventListener("scroll", () => {
           els.labelList.scrollTop = els.scrollWrap.scrollTop;
+          virtualWindows.get(els.canvas)?.redraw?.();
         });
       }
 
       if (els.alignedScroll && els.alignedHeaderScroll) {
         els.alignedScroll.addEventListener("scroll", () => {
           els.alignedHeaderScroll.scrollLeft = els.alignedScroll.scrollLeft;
+          virtualWindows.get(els.alignedHeaderCanvas)?.redraw?.();
+          virtualWindows.get(els.alignedCanvas)?.redraw?.();
         });
       }
     }

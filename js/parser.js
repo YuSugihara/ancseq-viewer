@@ -28,26 +28,42 @@
     return bytes && bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
   }
 
-  function parseFasta(text) {
-    const seqs = new Map();
-    let curId = null;
+  function parseFastaEntries(text) {
+    const entries = [];
+    let curHeader = null;
     let chunks = [];
     const lines = text.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
       if (!line) continue;
       if (line.startsWith(">")) {
-        if (curId !== null) {
-          seqs.set(curId, chunks.join("").toUpperCase());
+        if (curHeader !== null) {
+          entries.push({
+            header: curHeader,
+            firstWord: curHeader.split(/\s+/)[0],
+            seq: chunks.join("").toUpperCase(),
+          });
         }
-        curId = line.slice(1).trim().split(/\s+/)[0];
+        curHeader = line.slice(1).trim();
         chunks = [];
       } else {
         chunks.push(line);
       }
     }
-    if (curId !== null) {
-      seqs.set(curId, chunks.join("").toUpperCase());
+    if (curHeader !== null) {
+      entries.push({
+        header: curHeader,
+        firstWord: curHeader.split(/\s+/)[0],
+        seq: chunks.join("").toUpperCase(),
+      });
+    }
+    return entries;
+  }
+
+  function parseFasta(text) {
+    const seqs = new Map();
+    for (const e of parseFastaEntries(text)) {
+      seqs.set(e.firstWord, e.seq);
     }
     return seqs;
   }
@@ -75,22 +91,42 @@
       }
     }
     if (info.command) {
-      const cmd = info.command;
-      const modeMatch = cmd.match(/(?:^|\s)(?:-m|--mode)\s+([A-Za-z]+)/);
-      if (modeMatch) info.cliOptions.mode = modeMatch[1].toUpperCase();
-      const outgroupMatch = cmd.match(/(?:^|\s)--outgroup\s+([^\s'"]+|'[^']*'|"[^"]*")/);
-      if (outgroupMatch) info.cliOptions.outgroup = outgroupMatch[1].replace(/^['"]|['"]$/g, "");
-      const minProbMatch = cmd.match(/(?:^|\s)--min-prob\s+([0-9.]+)/);
-      if (minProbMatch) info.cliOptions.minProb = parseFloat(minProbMatch[1]);
-      const minGapMatch = cmd.match(/(?:^|\s)--min-gap-prob\s+([0-9.]+)/);
-      if (minGapMatch) info.cliOptions.minGapProb = parseFloat(minGapMatch[1]);
-      const maxRepMatch = cmd.match(/(?:^|\s)--max-report\s+(\d+)/);
-      if (maxRepMatch) info.cliOptions.maxReport = parseInt(maxRepMatch[1], 10);
-      const modelMatch = cmd.match(/(?:^|\s)--model\s+([^\s'"]+)/);
-      if (modelMatch) info.cliOptions.model = modelMatch[1];
-      info.cliOptions.fast = /(?:^|\s)--fast(?:\s|$)/.test(cmd);
-      info.cliOptions.asrOnly = /(?:^|\s)--asr-only(?:\s|$)/.test(cmd);
-      info.cliOptions.stopCodonProb = /(?:^|\s)--stop-codon-prob(?:\s|$)/.test(cmd);
+      const rawToks = info.command.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
+      const toks = rawToks.map((t) => t.replace(/^['"]|['"]$/g, ""));
+      for (let i = 0; i < toks.length; i++) {
+        const tk = toks[i];
+        let flag = tk;
+        let val = null;
+        const eqIdx = tk.indexOf("=");
+        if (tk.startsWith("--") && eqIdx > 2) {
+          flag = tk.slice(0, eqIdx);
+          val = tk.slice(eqIdx + 1);
+        } else if (i + 1 < toks.length && !toks[i + 1].startsWith("-")) {
+          val = toks[i + 1];
+        }
+        if ((flag === "-m" || flag === "--mode") && val) {
+          info.cliOptions.mode = val.toUpperCase();
+        } else if (flag === "--outgroup" && val !== null) {
+          info.cliOptions.outgroup = val;
+        } else if (flag === "--min-prob" && val !== null) {
+          const v = parseFloat(val);
+          if (Number.isFinite(v)) info.cliOptions.minProb = v;
+        } else if (flag === "--min-gap-prob" && val !== null) {
+          const v = parseFloat(val);
+          if (Number.isFinite(v)) info.cliOptions.minGapProb = v;
+        } else if (flag === "--max-report" && val !== null) {
+          const v = parseInt(val, 10);
+          if (Number.isFinite(v)) info.cliOptions.maxReport = v;
+        } else if (flag === "--model" && val !== null) {
+          info.cliOptions.model = val;
+        } else if (flag === "--fast") {
+          info.cliOptions.fast = true;
+        } else if (flag === "--asr-only") {
+          info.cliOptions.asrOnly = true;
+        } else if (flag === "--stop-codon-prob") {
+          info.cliOptions.stopCodonProb = true;
+        }
+      }
     }
     return info;
   }
@@ -174,7 +210,7 @@
     const mlStates = {};
     const nodeNames = Array.from(nodeSiteCounts.keys());
     for (const node of nodeNames) {
-      probs[node] = new Float32Array(nSites * stride);
+      probs[node] = new Float64Array(nSites * stride);
       mlStates[node] = new Array(nSites).fill(gapLabel);
     }
 
@@ -264,7 +300,7 @@
     const mlStates = {};
     const nodeNames = Array.from(nodeMaxSite.keys());
     for (const node of nodeNames) {
-      probs[node] = new Float32Array(nSites * stride);
+      probs[node] = new Float64Array(nSites * stride);
       mlStates[node] = new Array(nSites).fill(gapLabel);
     }
 
@@ -446,22 +482,57 @@
       }
     }
 
-    const mode = rawMode || runInfo.cliOptions.mode || probData.modeOverride || detectModeFromStates(probData.states);
-    const extantSeqs = extantFastaText ? parseFasta(extantFastaText) : new Map();
-    if (extantSeqs.size > 0) {
+    let mode = rawMode || runInfo.cliOptions.mode || probData.modeOverride || detectModeFromStates(probData.states);
+    if (probData.isSparseFromSort && probData.modeOverride) {
+      mode = probData.modeOverride;
+    }
+    if (probData.states && probData.states.length > 0) {
+      const slen = probData.states[0].length;
+      if (mode === "DNA" && slen !== 1) {
+        throw new Error(`Dataset mode mismatch: mode is DNA but states look like ${slen}-character tokens.`);
+      }
+      if (mode === "CODON" && slen !== 3) {
+        throw new Error(`Dataset mode mismatch: mode is CODON but states have length ${slen}.`);
+      }
+      if (mode === "AA" && slen !== 1) {
+        throw new Error(`Dataset mode mismatch: mode is AA but states look like ${slen}-character tokens.`);
+      }
+    }
+
+    const extantSeqs = new Map();
+    if (extantFastaText) {
+      const entries = parseFastaEntries(extantFastaText);
       const normKey = (s) => String(s || "").replace(/[^A-Za-z0-9_.-]/g, "_");
-      const bySanitized = new Map();
-      for (const [k, v] of extantSeqs.entries()) {
-        const nk = normKey(k);
-        if (!bySanitized.has(nk)) bySanitized.set(nk, v);
+      const firstWordCounts = new Map();
+      for (const e of entries) {
+        firstWordCounts.set(e.firstWord, (firstWordCounts.get(e.firstWord) || 0) + 1);
+      }
+      const byFullSanitized = new Map();
+      const byFirstSanitized = new Map();
+      for (const e of entries) {
+        const sanitizedFull = normKey(e.header);
+        if (!byFullSanitized.has(sanitizedFull)) byFullSanitized.set(sanitizedFull, e.seq);
+        if (firstWordCounts.get(e.firstWord) === 1) {
+          extantSeqs.set(e.firstWord, e.seq);
+          const sf = normKey(e.firstWord);
+          if (!byFirstSanitized.has(sf)) byFirstSanitized.set(sf, e.seq);
+        } else {
+          // Duplicate first-word headers (e.g. ">Mgk1 isolate A" & ">Mgk1 isolate B") — keep distinct sanitized keys
+          extantSeqs.set(sanitizedFull, e.seq);
+        }
       }
       for (const leaf of asrTree.leaves) {
         if (!extantSeqs.has(leaf.id)) {
-          const matched = bySanitized.get(normKey(leaf.id));
+          const nk = normKey(leaf.id);
+          const matched = byFullSanitized.get(nk) ?? byFirstSanitized.get(nk);
           if (matched !== undefined) extantSeqs.set(leaf.id, matched);
         }
       }
     }
+    const missingExtantCount =
+      extantSeqs.size > 0
+        ? asrTree.leaves.filter((l) => !extantSeqs.has(l.id)).length
+        : 0;
     const ancFastaSeqs = ancFastaText ? parseFasta(ancFastaText) : new Map();
 
     // Verify if root/node IDs match probData
@@ -485,6 +556,7 @@
       asrTreeText,
       bootTreeText: bootTreeText || null,
       bootstrapMatched,
+      missingExtantCount,
       runInfo,
       logMeta,
       extantSeqs,
@@ -536,7 +608,7 @@
       rawMode = "CODON";
     } else if (files.sortTsv) {
       probData = parseSortTsvFallback(readMaybeGzipText(files.sortTsv), rawMode);
-      if (!rawMode) rawMode = probData.modeOverride;
+      rawMode = probData.modeOverride;
     }
 
     if (files.codonTsvGz && files.fullTsvGz && rawMode === "DNA") {
@@ -632,13 +704,16 @@
       throw new Error("Unsupported standalone bundle format.");
     }
     const probs = {};
+    const expectedElems = bundle.nSites * bundle.stride;
     for (const [nodeId, b64] of Object.entries(bundle.probsEncoded)) {
       const bytes = base64ToUint8(b64);
-      probs[nodeId] = new Float32Array(
-        bytes.buffer,
-        bytes.byteOffset,
-        bytes.byteLength / 4
-      );
+      const bpe = expectedElems > 0 ? Math.round(bytes.byteLength / expectedElems) : 8;
+      if (bpe === 4) {
+        const f32 = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+        probs[nodeId] = Float64Array.from(f32);
+      } else {
+        probs[nodeId] = new Float64Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 8);
+      }
     }
     const asrTree = Newick.parseNewick(bundle.asrTreeText);
     let bootstrapMatched = 0;
@@ -662,6 +737,10 @@
       asrTreeText: bundle.asrTreeText,
       bootTreeText: bundle.bootTreeText,
       bootstrapMatched,
+      missingExtantCount:
+        extantSeqs.size > 0
+          ? asrTree.leaves.filter((l) => !extantSeqs.has(l.id)).length
+          : 0,
       runInfo: bundle.runInfo || { cliOptions: {} },
       logMeta: bundle.logMeta || {},
       extantSeqs,

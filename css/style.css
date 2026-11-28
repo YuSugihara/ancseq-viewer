@@ -1240,6 +1240,7 @@ input[type="range"] { width: 92px; accent-color: var(--accent); cursor: pointer;
 .tag-sub { background: var(--accent-soft); color: var(--accent); }
 .tag-ins { background: var(--emerald-soft); color: var(--emerald); }
 .tag-del { background: var(--coral-soft); color: var(--coral); }
+.tag-indel { background: var(--amber-soft); color: var(--amber); }
 .tag-nonsyn { background: var(--amber-soft); color: var(--amber); }
 .tag-syn { background: var(--surface-hover); color: var(--ink-muted); }
 

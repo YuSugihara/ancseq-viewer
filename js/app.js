@@ -44,6 +44,14 @@
     return document.getElementById(id);
   }
 
+  function esc(s) {
+    return String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
   function showToast(msg, isError = false) {
     const toast = $("toast");
     if (!toast) return;
@@ -247,14 +255,17 @@
     const f = ds.detectedFiles || {};
 
     const badges = [
-      `<span class="meta-badge is-primary">${ds.mode} mode</span>`,
+      `<span class="meta-badge is-primary">${esc(ds.mode)} mode</span>`,
       `<span class="meta-badge">${ds.tree.leaves.length} tips · ${ds.nodeNames.length} nodes</span>`,
       `<span class="meta-badge">${ds.nSites} sites</span>`,
-      `<span class="meta-badge">Model: ${model}</span>`,
+      `<span class="meta-badge">Model: ${esc(model)}</span>`,
     ];
-    if (outgroup) badges.push(`<span class="meta-badge">Outgroup: ${outgroup}</span>`);
+    if (outgroup) badges.push(`<span class="meta-badge">Outgroup: ${esc(outgroup)}</span>`);
     if (ds.bootstrapMatched > 0) badges.push(`<span class="meta-badge">Bootstrap mapped</span>`);
     if (!f.extantFasta) badges.push(`<span class="meta-badge is-warn">No input FASTA</span>`);
+    else if (ds.missingExtantCount > 0) {
+      badges.push(`<span class="meta-badge is-warn">${ds.missingExtantCount} tip(s) missing FASTA</span>`);
+    }
     $("run-badges").innerHTML = badges.join("");
 
     const infoLines = [];
@@ -318,7 +329,7 @@
       if (tips.length > 0) {
         refSel.innerHTML =
           `<option value="" ${!state.refSeqId ? "selected" : ""}>None (Aln site)</option>` +
-          tips.map((id) => `<option value="${id}" ${id === state.refSeqId ? "selected" : ""}>${id}</option>`).join("");
+          tips.map((id) => `<option value="${esc(id)}" ${id === state.refSeqId ? "selected" : ""}>${esc(id)}</option>`).join("");
       }
     }
   }
@@ -1097,6 +1108,23 @@
       state.altAllThreshold = parseFloat(e.target.value);
       $("seq-alt-val").textContent = state.altAllThreshold.toFixed(2);
       state.sequenceView.setAltAllThreshold(state.altAllThreshold);
+      if (state.structureView) {
+        const refMap = state.refSeqId && state.dataset ? Analysis.buildRefNumbering(state.dataset, state.refSeqId, state.alphabet) : null;
+        state.structureView.update({
+          dataset: state.dataset,
+          selectedNodeId: state.selectedNodeId,
+          selectedSite: state.selectedSite,
+          compareAncId: state.compareAncId,
+          compareDescId: state.compareDescId,
+          refSeqId: state.refSeqId,
+          refMap,
+          mapSiteOnTree: state.mapSiteOnTree,
+          minProb: state.minProb,
+          minGapProb: state.minGapProb,
+          altAllThreshold: state.altAllThreshold,
+          alphabet: state.alphabet,
+        });
+      }
     });
     $("seq-include-gaps")?.addEventListener("change", (e) => {
       state.includeGaps = e.target.checked;
@@ -1303,6 +1331,11 @@
     });
   }
 
+  function applyStandaloneOfflinePolish() {
+    document.querySelector(".demo-section")?.setAttribute("hidden", "");
+    document.querySelectorAll(".brand-link").forEach((a) => a.setAttribute("href", "#top"));
+  }
+
   function tryBootEmbeddedPayload() {
     const tag = $("ancseq-embedded-data");
     if (tag && tag.textContent.trim()) {
@@ -1311,6 +1344,7 @@
         const jsonBytes = root.fflate.gunzipSync(bytes);
         const bundle = JSON.parse(new TextDecoder("utf-8").decode(jsonBytes));
         const ds = Parser.fromSerializable(bundle);
+        applyStandaloneOfflinePolish();
         activateDataset(ds);
         return true;
       } catch (err) {
@@ -1324,6 +1358,7 @@
       try {
         const bytes = Parser.base64ToUint8(zipTag.textContent.trim());
         const ds = Parser.parseZipBuffer(bytes.buffer, zipTag.dataset.name || "ancseq_results");
+        applyStandaloneOfflinePolish();
         activateDataset(ds);
         return true;
       } catch (err) {

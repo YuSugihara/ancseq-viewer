@@ -148,6 +148,10 @@
 
     docClone.querySelector("#ancseq-embedded-data")?.remove();
     docClone.querySelector("#ancseq-embedded-zip")?.remove();
+    const toastClone = docClone.querySelector("#toast");
+    if (toastClone) toastClone.setAttribute("hidden", "");
+    docClone.querySelector(".demo-section")?.setAttribute("hidden", "");
+    docClone.querySelectorAll(".brand-link").forEach((a) => a.setAttribute("href", "#top"));
     const head = docClone.querySelector("head");
     const body = docClone.querySelector("body");
     docClone.querySelectorAll('script[src="vendor/3Dmol-min.js"]').forEach((sc) => {
