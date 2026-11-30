@@ -232,6 +232,7 @@
 
     $("loader-panel").hidden = true;
     $("workspace").hidden = false;
+    document.body.classList.add("is-workspace-active");
     $("btn-load-other").hidden = false;
     $("btn-export-html").hidden = false;
     const pill = $("header-dataset-pill");
@@ -268,6 +269,34 @@
     }
     $("run-badges").innerHTML = badges.join("");
 
+    const summaryHost = $("run-summary-table-host");
+    if (summaryHost) {
+      const summaryRows = [
+        { key: "Mode", html: `<span class="summary-pill is-primary">${esc(ds.mode)}</span>` },
+        { key: "Tree", html: esc(`${ds.tree.leaves.length} tips · ${ds.nodeNames.length} ancestral nodes`) },
+        { key: "Alignment", html: esc(`${ds.nSites} sites`) },
+        { key: "Model", html: `<span class="mono">${esc(model)}</span>` },
+      ];
+      if (outgroup) {
+        summaryRows.push({ key: "Outgroup", html: `<span class="mono">${esc(outgroup)}</span>` });
+      }
+      if (ds.bootstrapMatched > 0) {
+        summaryRows.push({ key: "Bootstrap", html: "Mapped from 00_tree" });
+      }
+      if (!f.extantFasta) {
+        summaryRows.push({ key: "Note", html: `<span class="summary-pill is-warn">No input FASTA</span>` });
+      } else if (ds.missingExtantCount > 0) {
+        summaryRows.push({
+          key: "Note",
+          html: `<span class="summary-pill is-warn">${esc(`${ds.missingExtantCount} tip(s) missing FASTA`)}</span>`,
+        });
+      }
+      summaryHost.innerHTML =
+        `<table class="summary-kv-table"><tbody>` +
+        summaryRows.map((r) => `<tr><th>${esc(r.key)}</th><td>${r.html}</td></tr>`).join("") +
+        `</tbody></table>`;
+    }
+
     const infoLines = [];
     if (ds.runInfo?.ancseqVersion) infoLines.push(`ancseq ${ds.runInfo.ancseqVersion}`);
     if (ds.runInfo?.iqtreeVersion) infoLines.push(ds.runInfo.iqtreeVersion);
@@ -275,12 +304,14 @@
     if (ds.runInfo?.command) infoLines.push(`Command: ${ds.runInfo.command}`);
     const cmdBox = $("run-cmd-details");
     const runInfoBtn = $("btn-toggle-runinfo");
+    const execSection = $("run-exec-section");
     if (cmdBox && runInfoBtn) {
-      runInfoBtn.hidden = infoLines.length === 0;
-      cmdBox.hidden = true;
-      runInfoBtn.textContent = "Run info ▸";
-      runInfoBtn.setAttribute("aria-expanded", "false");
-      cmdBox.textContent = infoLines.join(" · ");
+      const hasInfo = infoLines.length > 0;
+      if (execSection) execSection.hidden = !hasInfo;
+      runInfoBtn.hidden = true;
+      runInfoBtn.setAttribute("aria-expanded", hasInfo ? "true" : "false");
+      cmdBox.hidden = !hasInfo;
+      cmdBox.textContent = hasInfo ? infoLines.join(" · ") : "";
     }
 
     const avail = Analysis.getAvailableAlphabets(ds);
@@ -794,10 +825,25 @@
   }
 
   function bindEvents() {
+    function closePopovers(except) {
+      document.querySelectorAll(".popover-menu[open]").forEach((det) => {
+        if (det !== except) det.removeAttribute("open");
+      });
+    }
+
+    document.querySelectorAll(".popover-menu").forEach((det) => {
+      det.addEventListener("toggle", () => {
+        if (det.open) closePopovers(det);
+      });
+    });
+
     $("btn-toggle-theme")?.addEventListener("click", toggleTheme);
 
     // About Modal
-    $("btn-toggle-about")?.addEventListener("click", openAboutModal);
+    $("btn-toggle-about")?.addEventListener("click", () => {
+      closePopovers(null);
+      openAboutModal();
+    });
     $("btn-close-about")?.addEventListener("click", closeAboutModal);
     $("about-modal")?.addEventListener("click", (e) => {
       if (e.target === $("about-modal")) closeAboutModal();
@@ -814,14 +860,14 @@
       btn.setAttribute("aria-expanded", open ? "true" : "false");
     });
 
-    // Close export dropdowns after clicking an option or clicking outside
+    // Close export dropdowns and popovers after clicking an option or clicking outside
     document.querySelectorAll(".export-menu button").forEach((btn) => {
       btn.addEventListener("click", () => {
         btn.closest("details")?.removeAttribute("open");
       });
     });
     document.addEventListener("click", (e) => {
-      document.querySelectorAll(".export-menu[open]").forEach((det) => {
+      document.querySelectorAll(".export-menu[open], .popover-menu[open]").forEach((det) => {
         if (!det.contains(e.target)) det.removeAttribute("open");
       });
     });
@@ -1306,8 +1352,12 @@
 
     // Keyboard shortcuts
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && $("about-modal") && !$("about-modal").hidden) {
-        closeAboutModal();
+      if (e.key === "Escape") {
+        closePopovers(null);
+        document.querySelectorAll(".export-menu[open]").forEach((det) => det.removeAttribute("open"));
+        if ($("about-modal") && !$("about-modal").hidden) {
+          closeAboutModal();
+        }
         return;
       }
       if (!state.dataset || e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;

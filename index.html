@@ -42,17 +42,23 @@
         </button>
         <button type="button" class="btn btn-accent-outline btn-sm" id="btn-export-html" hidden title="Download a single self-contained offline HTML report with all data embedded">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg>
-          Export Offline HTML
+          Export HTML
         </button>
+        <details class="popover-menu" id="menu-resources">
+          <summary class="nav-link-btn">Resources ▾</summary>
+          <div class="popover-menu-panel is-compact">
+            <button type="button" class="popover-link" id="btn-toggle-about" aria-haspopup="dialog" aria-controls="about-modal">About &amp; Glossary</button>
+            <a class="popover-link is-cite" href="https://doi.org/10.1371/journal.pgen.1011653" target="_blank" rel="noopener" title="Cite Sugihara et al. (2025), PLOS Genetics">Cite (PLOS Genetics) ↗</a>
+            <div class="popover-divider"></div>
+            <a class="popover-link" href="https://github.com/YuSugihara/ancseq-viewer" target="_blank" rel="noopener">Viewer GitHub ↗</a>
+            <a class="popover-link" href="https://github.com/YuSugihara/ancseq" target="_blank" rel="noopener">ancseq CLI ↗</a>
+            <a class="popover-link" href="https://colab.research.google.com/github/YuSugihara/ancseq/blob/main/ancseq_colab.ipynb" target="_blank" rel="noopener">Google Colab ↗</a>
+          </div>
+        </details>
         <button type="button" class="btn-icon" id="btn-toggle-theme" title="Toggle light / dark theme" aria-label="Toggle light or dark theme">
           <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
           <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
         </button>
-        <button type="button" class="nav-link-btn" id="btn-toggle-about" aria-haspopup="dialog" aria-controls="about-modal">About</button>
-        <a class="nav-link is-cite" href="https://doi.org/10.1371/journal.pgen.1011653" target="_blank" rel="noopener" title="Cite Sugihara et al. (2025), PLOS Genetics">Cite ↗</a>
-        <a class="nav-link" href="https://github.com/YuSugihara/ancseq-viewer" target="_blank" rel="noopener">Viewer GitHub ↗</a>
-        <a class="nav-link" href="https://github.com/YuSugihara/ancseq" target="_blank" rel="noopener">ancseq ↗</a>
-        <a class="nav-link" href="https://colab.research.google.com/github/YuSugihara/ancseq/blob/main/ancseq_colab.ipynb" target="_blank" rel="noopener">Colab ↗</a>
       </nav>
     </div>
   </header>
@@ -164,15 +170,29 @@
 
     <!-- Main Interactive Workbench -->
     <section class="workspace" id="workspace" hidden>
-      <!-- Run Summary & Dynamic Threshold Controls -->
+      <!-- Open Control Strip (No heavy border card; metadata pills tucked into Dataset info popover) -->
       <div class="controls-bar">
         <div class="run-meta-block">
           <div class="run-title-row">
             <h2 id="run-title">ancseq_run</h2>
-            <div class="run-badges" id="run-badges"></div>
-            <button type="button" class="btn btn-subtle btn-xs" id="btn-toggle-runinfo" aria-expanded="false" hidden>Run info ▸</button>
+            <details class="popover-menu" id="menu-dataset-info">
+              <summary class="btn btn-subtle btn-xs">Dataset info ▾</summary>
+              <div class="popover-menu-panel is-left is-wide">
+                <div class="popover-row-col">
+                  <span class="popover-lbl">Run Summary</span>
+                  <div class="run-badges" id="run-badges" aria-hidden="true"></div>
+                  <div id="run-summary-table-host"></div>
+                </div>
+                <div class="popover-row-col" id="run-exec-section">
+                  <div class="popover-row">
+                    <span class="popover-lbl">Execution Details</span>
+                    <button type="button" class="btn btn-subtle btn-xs" id="btn-toggle-runinfo" aria-expanded="false" hidden>Run info ▸</button>
+                  </div>
+                  <div class="run-cmd-details mono" id="run-cmd-details" hidden></div>
+                </div>
+              </div>
+            </details>
           </div>
-          <div class="run-cmd-details mono" id="run-cmd-details" hidden></div>
         </div>
 
         <div class="threshold-controls">
@@ -198,30 +218,71 @@
           </div>
           <div class="ctrl-group ctrl-slider">
             <label for="slider-min-gap" class="ctrl-lbl">
-              Gap cutoff <span class="muted">(min-gap-prob)</span>
-              <span class="help-tip" tabindex="0" data-tip="Call an ancestral site as a gap when binary INDEL posterior probability > this threshold.">?</span>
+              Gap cutoff
+              <span class="help-tip" tabindex="0" data-tip="Call an ancestral site as a gap when binary INDEL posterior probability > this threshold (min-gap-prob, default 0.50).">?</span>
               <strong class="mono" id="val-min-gap">0.50</strong>
             </label>
             <input type="range" id="slider-min-gap" min="0.10" max="0.95" step="0.05" value="0.50">
           </div>
-          <button type="button" class="btn btn-subtle btn-xs" id="btn-reset-thresholds">Reset</button>
+          <button type="button" class="btn btn-ghost btn-xs" id="btn-reset-thresholds">Reset</button>
         </div>
       </div>
 
       <!-- Split Workbench: Left Tree | Right Interactive Tabs -->
       <div class="split-grid" id="split-grid">
-        <!-- Left Pane: Phylogenetic Tree -->
+        <!-- Left Pane: Phylogenetic Tree (2 calm header rows + clean stage + unified footer) -->
         <aside class="card tree-pane" aria-label="Phylogenetic tree">
           <div class="card-header">
             <div class="pane-title-group">
               <h3>Phylogenetic Tree</h3>
+              <div class="tree-state-chip" id="tree-state-chip">
+                <span class="state-chip-text" id="tree-state-text">Node1</span>
+                <span class="state-chip-actions" id="tree-state-actions" hidden>
+                  <button type="button" class="chip-act-btn" id="btn-sitemap-prev" title="Previous alignment site">←</button>
+                  <button type="button" class="chip-act-btn" id="btn-sitemap-next" title="Next alignment site">→</button>
+                  <button type="button" class="chip-act-btn is-close" id="btn-state-exit" title="Exit mode">×</button>
+                </span>
+              </div>
             </div>
             <div class="pane-controls">
-              <div class="zoom-group">
-                <button type="button" class="btn btn-subtle btn-xs" id="tree-zoom-out" title="Zoom out">−</button>
-                <button type="button" class="btn btn-subtle btn-xs" id="tree-zoom-in" title="Zoom in">+</button>
-                <button type="button" class="btn btn-subtle btn-xs" id="tree-zoom-reset" title="Reset zoom">Fit</button>
-              </div>
+              <details class="popover-menu" id="menu-tree-display">
+                <summary class="btn btn-subtle btn-xs">Display ▾</summary>
+                <div class="popover-menu-panel">
+                  <div class="popover-row">
+                    <span class="popover-lbl">Layout</span>
+                    <div class="segmented" id="tree-mode-seg" role="group" aria-label="Tree layout mode">
+                      <button type="button" class="seg-btn is-active" data-mode="phylogram">Phylogram</button>
+                      <button type="button" class="seg-btn" data-mode="cladogram">Cladogram</button>
+                    </div>
+                  </div>
+                  <div class="popover-row">
+                    <label class="popover-lbl" for="tree-ladderize">Order</label>
+                    <select id="tree-ladderize" class="select-compact" aria-label="Ladderize tree">
+                      <option value="up" selected>Ladderize: Up</option>
+                      <option value="down">Ladderize: Down</option>
+                      <option value="none">Original order</option>
+                    </select>
+                  </div>
+                  <div class="popover-row">
+                    <label class="popover-lbl" for="tree-boot-mode">Bootstrap</label>
+                    <select id="tree-boot-mode" class="select-compact" aria-label="Bootstrap display">
+                      <option value="all" selected>All values</option>
+                      <option value="lt95">&lt; 95 only</option>
+                      <option value="off">Off</option>
+                    </select>
+                  </div>
+                  <div class="popover-row">
+                    <label class="popover-lbl" for="tree-label-mode">Node IDs</label>
+                    <select id="tree-label-mode" class="select-compact" aria-label="Node ID display">
+                      <option value="smart" selected>Smart</option>
+                      <option value="all">All nodes</option>
+                      <option value="off">Off</option>
+                    </select>
+                  </div>
+                  <div class="popover-divider"></div>
+                  <label class="pill-toggle" id="chk-tree-pp-wrap"><input type="checkbox" id="chk-tree-pp" checked><span>Color by Posterior Prob.</span></label>
+                </div>
+              </details>
               <details class="export-menu">
                 <summary class="btn btn-subtle btn-xs">Export ▾</summary>
                 <div class="export-menu-list">
@@ -232,59 +293,32 @@
             </div>
           </div>
 
-          <!-- Explicit Mode & Active State Bar -->
-          <div class="tree-mode-bar">
+          <div class="tree-action-bar">
             <div class="segmented" id="tree-interaction-mode" role="group" aria-label="Tree interaction mode">
-              <button type="button" class="seg-btn is-active" data-treemode="inspect">Inspect node</button>
-              <button type="button" class="seg-btn" data-treemode="compare">Compare branch</button>
+              <button type="button" class="seg-btn is-active" data-treemode="inspect">Inspect</button>
+              <button type="button" class="seg-btn" data-treemode="compare">Compare</button>
               <button type="button" class="seg-btn" data-treemode="map">Map site</button>
             </div>
-            <div class="tree-state-chip" id="tree-state-chip">
-              <span class="state-chip-text" id="tree-state-text">Node1</span>
-              <span class="state-chip-actions" id="tree-state-actions" hidden>
-                <button type="button" class="chip-act-btn" id="btn-sitemap-prev" title="Previous alignment site">←</button>
-                <button type="button" class="chip-act-btn" id="btn-sitemap-next" title="Next alignment site">→</button>
-                <button type="button" class="chip-act-btn is-close" id="btn-state-exit" title="Exit mode">×</button>
-              </span>
+            <input type="search" id="tree-search" class="tree-search-input" placeholder="Find tip or node…" autocomplete="off">
+          </div>
+
+          <div class="tree-stage-shell">
+            <div class="tree-stage">
+              <div class="tree-svg-host" id="tree-svg-host"></div>
+            </div>
+            <div class="tree-zoom-floating" role="group" aria-label="Tree zoom">
+              <button type="button" class="btn btn-subtle btn-xs" id="tree-zoom-out" title="Zoom out">−</button>
+              <button type="button" class="btn btn-subtle btn-xs" id="tree-zoom-reset" title="Reset zoom">Fit</button>
+              <button type="button" class="btn btn-subtle btn-xs" id="tree-zoom-in" title="Zoom in">+</button>
             </div>
           </div>
 
-          <div class="tree-subtoolbar">
-            <input type="search" id="tree-search" class="input-compact" placeholder="Find tip or node…" autocomplete="off">
-            <div class="segmented" id="tree-mode-seg" role="group" aria-label="Tree layout mode">
-              <button type="button" class="seg-btn is-active" data-mode="phylogram">Phylogram</button>
-              <button type="button" class="seg-btn" data-mode="cladogram">Cladogram</button>
+          <div class="tree-footer">
+            <div class="tree-hover-bar" id="tree-hover-bar">
+              Hover a node or branch for details · Click any node to inspect
             </div>
-            <select id="tree-ladderize" class="select-compact" aria-label="Ladderize tree">
-              <option value="up" selected>Ladderize: Up</option>
-              <option value="down">Ladderize: Down</option>
-              <option value="none">Original order</option>
-            </select>
+            <div class="tree-legend" id="tree-legend"></div>
           </div>
-
-          <div class="tree-toggles">
-            <label class="pill-toggle" id="chk-tree-pp-wrap"><input type="checkbox" id="chk-tree-pp" checked><span>Color by Posterior Prob.</span></label>
-            <select id="tree-boot-mode" class="select-compact select-pill" aria-label="Bootstrap display">
-              <option value="all" selected>Boot: All</option>
-              <option value="lt95">Boot: &lt; 95</option>
-              <option value="off">Boot: Off</option>
-            </select>
-            <select id="tree-label-mode" class="select-compact select-pill" aria-label="Node ID display">
-              <option value="smart" selected>Labels: Smart</option>
-              <option value="all">Labels: All</option>
-              <option value="off">Labels: Off</option>
-            </select>
-          </div>
-
-          <!-- Non-obstructing Docked Hover Readout Bar -->
-          <div class="tree-hover-bar" id="tree-hover-bar">
-            Hover a node or branch for details · Click any node to inspect
-          </div>
-
-          <div class="tree-stage">
-            <div class="tree-svg-host" id="tree-svg-host"></div>
-          </div>
-          <div class="tree-legend" id="tree-legend"></div>
         </aside>
 
         <!-- Right Pane: Tabbed Interactive Analysis -->
@@ -314,18 +348,15 @@
 
           <!-- Tab 1: Site Probabilities -->
           <div class="view-pane is-active" id="pane-sites" role="tabpanel">
-            <div class="tab-explain">
-              Inspect site-by-site empirical Bayes posterior probabilities for the selected ancestral node. Click any bar or table row to examine candidate state probabilities.
-            </div>
             <div class="kpi-strip" id="site-kpi-strip"></div>
 
-            <div class="subpanel">
+            <div class="plot-section">
               <div class="subpanel-bar">
                 <span class="subpanel-title">Site-wise Posterior Probability Profile</span>
                 <div class="pane-controls">
                   <div class="segmented" id="site-xaxis-seg">
-                    <button type="button" class="seg-btn is-active" data-xaxis="alignment">Aln site</button>
-                    <button type="button" class="seg-btn" data-xaxis="ungapped">Seq pos</button>
+                    <button type="button" class="seg-btn is-active" data-xaxis="alignment">Alignment</button>
+                    <button type="button" class="seg-btn" data-xaxis="ungapped">Ungapped</button>
                   </div>
                   <div class="zoom-group">
                     <button type="button" class="btn btn-subtle btn-xs" id="site-zoom-out">−</button>
@@ -377,9 +408,6 @@
 
           <!-- Tab 2: Branch Compare -->
           <div class="view-pane" id="pane-compare" role="tabpanel" hidden>
-            <div class="tab-explain">
-              Compare reconstructed states between any ancestor and descendant (node or extant tip) to list substitutions and INDELs. Click any row to inspect both nodes side-by-side below.
-            </div>
             <div class="cmp-guide-banner" id="cmp-guide-banner">
               <div class="cmp-guide-steps">
                 <span class="cmp-step" id="cmp-step-1">1. Click 1st node or tip</span>
@@ -476,8 +504,8 @@
             <div class="msa-toolbar">
               <div class="pane-controls">
                 <div class="segmented" id="msa-layout-seg">
-                  <button type="button" class="seg-btn is-active" data-msalayout="aligned">Tree + MSA (Aligned)</button>
-                  <button type="button" class="seg-btn" data-msalayout="list">All Sequences (List)</button>
+                  <button type="button" class="seg-btn is-active" data-msalayout="aligned">Tree + MSA</button>
+                  <button type="button" class="seg-btn" data-msalayout="list">All Sequences</button>
                 </div>
                 <div class="segmented" id="msa-color-seg">
                   <button type="button" class="seg-btn is-active" data-msacolor="diff">Diff vs Selected</button>
@@ -496,7 +524,7 @@
               </div>
               <div class="pane-controls">
                 <label class="pill-toggle"><input type="checkbox" id="msa-chk-mapsite"><span>Map Selected Site</span></label>
-                <input type="number" id="msa-goto-site" class="input-compact input-num-sm" min="1" placeholder="Aln site">
+                <input type="number" id="msa-goto-site" class="input-compact input-num-sm" min="1" placeholder="Align pos">
                 <button type="button" class="btn btn-subtle btn-xs" id="msa-goto-btn">Go</button>
               </div>
             </div>
@@ -504,7 +532,7 @@
             <div class="msa-notice" id="msa-extant-notice" hidden>
               Extant alignment FASTA (<code>00_tree/*.fasta</code>) was not included in the uploaded files — showing ancestral sequences list view.
             </div>
-            <div class="msa-readout mono" id="msa-readout">Hover alignment cell for Aln site and posterior probability · Click column to select site</div>
+            <div class="msa-readout" id="msa-readout">Hover any alignment column or histogram bar to see candidate probabilities · Click to select site</div>
 
             <!-- Synchronized Full-Width Tree + MSA Shell -->
             <div class="msa-aligned-shell" id="msa-aligned-shell">
@@ -512,6 +540,10 @@
                 <div class="msa-aligned-left-head">
                   <div class="msa-tree-mini-controls">
                     <span class="muted small-note">Tree synced with left panel</span>
+                  </div>
+                  <div class="msa-pp-axis-row">
+                    <span class="msa-pp-axis-title">Posterior Prob.</span>
+                    <span class="msa-pp-axis-ticks mono"><span>1.0</span><span>0.0</span></span>
                   </div>
                   <div class="msa-ref-label mono" id="msa-aligned-ref-label">Selected reference</div>
                 </div>
@@ -539,9 +571,6 @@
 
           <!-- Tab 5: 3D Structure Mapping -->
           <div class="view-pane" id="pane-structure" role="tabpanel" hidden>
-            <div class="tab-explain">
-              Explore ancestral reconstructions in 3D space: hover any residue on the structure to inspect its amino acid posterior probabilities for the active node, or switch to <strong>Branch Mutations</strong> / <strong>AltAll Swaps</strong> to locate where evolutionary changes occur.
-            </div>
             <div class="msa-notice" id="str-offline-notice" hidden>
               3Dmol.js WebGL library is not bundled inside standalone offline HTML exports; open the hosted <code>ancseq-viewer</code> page to use interactive 3D structure mapping.
             </div>
@@ -573,10 +602,31 @@
                   </div>
                 </div>
                 <div class="pane-controls">
-                  <select id="str-chain-select" class="select-compact" aria-label="Structure chain"></select>
-                  <select id="str-anchor-select" class="select-compact" aria-label="Alignment anchor sequence"></select>
-                  <button type="button" class="btn btn-subtle btn-xs" id="btn-str-change">Load Another PDB</button>
-                  <button type="button" class="btn btn-subtle btn-xs" id="btn-str-clear" title="Unload 3D structure">Remove</button>
+                  <span class="meta-badge" id="str-summary-badge"></span>
+                  <details class="popover-menu" id="menu-str-options">
+                    <summary class="btn btn-subtle btn-xs">Options ▾</summary>
+                    <div class="popover-menu-panel">
+                      <div class="popover-row">
+                        <label class="popover-lbl" for="str-chain-select">Chain</label>
+                        <select id="str-chain-select" class="select-compact" aria-label="Structure chain"></select>
+                      </div>
+                      <div class="popover-row">
+                        <label class="popover-lbl" for="str-anchor-select">Anchor</label>
+                        <select id="str-anchor-select" class="select-compact" aria-label="Alignment anchor sequence"></select>
+                      </div>
+                      <div class="popover-divider"></div>
+                      <label class="pill-toggle"><input type="checkbox" id="chk-str-highlight" checked><span>Highlight selected site</span></label>
+                      <label class="pill-toggle"><input type="checkbox" id="chk-str-labels" checked><span>Show residue labels</span></label>
+                      <label class="pill-toggle"><input type="checkbox" id="chk-str-spin"><span>Auto-spin structure</span></label>
+                      <div class="popover-divider"></div>
+                      <div class="popover-row">
+                        <button type="button" class="btn btn-subtle btn-xs" id="btn-str-change">Load Another PDB</button>
+                        <button type="button" class="btn btn-coral-outline btn-xs" id="btn-str-clear" title="Unload 3D structure">Remove</button>
+                      </div>
+                    </div>
+                  </details>
+                  <button type="button" class="btn btn-subtle btn-xs" id="btn-str-reset">Reset</button>
+                  <button type="button" class="btn btn-subtle btn-xs" id="btn-str-png">PNG</button>
                 </div>
               </div>
 
@@ -589,19 +639,6 @@
                 <div class="pane-controls">
                   <button type="button" class="btn btn-subtle btn-xs" id="str-cmp-parent">Parent → Selected</button>
                   <button type="button" class="btn btn-subtle btn-xs" id="str-cmp-root">Root → Selected</button>
-                </div>
-              </div>
-
-              <div class="str-subtoolbar">
-                <div class="pane-controls">
-                  <label class="pill-toggle"><input type="checkbox" id="chk-str-highlight" checked><span>Highlight selected site</span></label>
-                  <label class="pill-toggle"><input type="checkbox" id="chk-str-labels" checked><span>Labels</span></label>
-                  <label class="pill-toggle"><input type="checkbox" id="chk-str-spin"><span>Spin</span></label>
-                </div>
-                <div class="pane-controls">
-                  <span class="meta-badge" id="str-summary-badge"></span>
-                  <button type="button" class="btn btn-subtle btn-xs" id="btn-str-reset">Reset View</button>
-                  <button type="button" class="btn btn-subtle btn-xs" id="btn-str-png">Snapshot PNG</button>
                 </div>
               </div>
 

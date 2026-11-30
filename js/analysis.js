@@ -12,6 +12,33 @@
 
   const AA_TRANSLATION_STATES = GeneticCode.AMINO_ACIDS.concat(["*"]);
   const PROB_EPS = 1e-12;
+  const UNKNOWN_STATE_TOKENS = new Set(["X", "N", "NNN", "???"]);
+
+  function isStoredUnknownSite(dataset, nodeId, alpha, siteIdx) {
+    const rawMl = dataset.mlStates?.[nodeId];
+    if (dataset.mode === "DNA" && (alpha === "CODON" || alpha === "AA")) {
+      const codMl = dataset.codonProbData?.mlStates?.[nodeId]?.[siteIdx];
+      if (codMl && UNKNOWN_STATE_TOKENS.has(String(codMl).toUpperCase())) {
+        return true;
+      }
+      if (rawMl) {
+        const b = siteIdx * 3;
+        const s1 = String(rawMl[b] || "").toUpperCase();
+        const s2 = String(rawMl[b + 1] || "").toUpperCase();
+        const s3 = String(rawMl[b + 2] || "").toUpperCase();
+        if (
+          UNKNOWN_STATE_TOKENS.has(s1) &&
+          UNKNOWN_STATE_TOKENS.has(s2) &&
+          UNKNOWN_STATE_TOKENS.has(s3)
+        ) {
+          return true;
+        }
+      }
+      return false;
+    }
+    const tok = rawMl?.[siteIdx];
+    return !!(tok && UNKNOWN_STATE_TOKENS.has(String(tok).toUpperCase()));
+  }
 
   function getAvailableAlphabets(dataset) {
     if (!dataset) return [];
@@ -186,9 +213,11 @@
     if (!mat) return null;
 
     const { states, gapLabel, nStates, nSites, stride, probs } = mat;
+    const unknownSymbol = alpha === "CODON" ? "NNN" : alpha === "DNA" ? "N" : "X";
     const sites = new Array(nSites);
     let ungappedPos = 0;
     let nonGapCount = 0;
+    let ppCount = 0;
     let sumPP = 0;
     let countGe80 = 0;
     let countGe90 = 0;
@@ -227,11 +256,15 @@
       if (bestPP < 0) bestPP = 0;
       if (secondPP < 0) secondPP = 0;
 
-      const isMissing = bestPP <= PROB_EPS && gapPP <= PROB_EPS;
+      const isMissing =
+        (bestPP <= PROB_EPS && gapPP <= PROB_EPS) ||
+        isStoredUnknownSite(dataset, nodeId, alpha, i);
       const isGap = !isMissing && gapPP > minGapProb + PROB_EPS;
-      const mlState = isMissing ? "X" : isGap ? gapLabel : states[bestIdx];
+      const effBestPP = isMissing ? 0 : bestPP;
+      const effSecondPP = isMissing ? 0 : secondPP;
+      const mlState = isMissing ? unknownSymbol : isGap ? gapLabel : states[bestIdx];
       const secondState = !isMissing && secondIdx >= 0 ? states[secondIdx] : "";
-      const isAmbiguous = !isMissing && !isGap && secondPP + PROB_EPS >= minProb;
+      const isAmbiguous = !isMissing && !isGap && effSecondPP + PROB_EPS >= minProb;
 
       if (isGap) {
         gapCount++;
@@ -239,9 +272,12 @@
       } else {
         ungappedPos++;
         nonGapCount++;
-        sumPP += bestPP;
-        if (bestPP + PROB_EPS >= 0.80) countGe80++;
-        if (bestPP + PROB_EPS >= 0.90) countGe90++;
+        if (!isMissing) {
+          ppCount++;
+          sumPP += effBestPP;
+          if (effBestPP + PROB_EPS >= 0.80) countGe80++;
+          if (effBestPP + PROB_EPS >= 0.90) countGe90++;
+        }
         if (isAmbiguous) ambiguousCount++;
         seqWithGaps.push(mlState);
         seqUngapped.push(mlState);
@@ -251,10 +287,10 @@
         site: i + 1,
         ungappedPos: isGap ? null : ungappedPos,
         mlState,
-        bestState: isMissing ? "X" : states[bestIdx],
-        mlPP: bestPP,
+        bestState: isMissing ? unknownSymbol : states[bestIdx],
+        mlPP: effBestPP,
         secondState,
-        secondPP,
+        secondPP: effSecondPP,
         gapPP,
         isGap,
         isMissing,
@@ -271,9 +307,9 @@
       ungappedLength: nonGapCount,
       gapCount,
       ambiguousCount,
-      meanPP: nonGapCount > 0 ? sumPP / nonGapCount : 0,
-      fracGe80: nonGapCount > 0 ? countGe80 / nonGapCount : 0,
-      fracGe90: nonGapCount > 0 ? countGe90 / nonGapCount : 0,
+      meanPP: ppCount > 0 ? sumPP / ppCount : 0,
+      fracGe80: ppCount > 0 ? countGe80 / ppCount : 0,
+      fracGe90: ppCount > 0 ? countGe90 / ppCount : 0,
       countGe80,
       countGe90,
       seqWithGaps: alpha === "CODON" ? seqWithGaps.join("") : seqWithGaps.join(""),

@@ -1,4 +1,4 @@
-/* High-performance Canvas MSA viewer with pixel-locked side-by-side Phylogenetic Tree mode */
+/* High-performance Canvas MSA viewer with compact PP histogram & inline top-N candidate readout */
 (function (root) {
   "use strict";
 
@@ -6,6 +6,9 @@
   const Analysis = root.AncseqViewer.Analysis;
   const Newick = root.AncseqViewer.Newick;
   const TreeView = root.AncseqViewer.TreeView;
+
+  const RULER_H = 22;
+  const HIST_H = 34;
 
   function esc(s) {
     return String(s ?? "")
@@ -36,6 +39,8 @@
       treeBootMode: "all",
       treeColorByPP: true,
       refRow: null,
+      refAnalysis: null,
+      nodeAnalyses: new Map(),
       listRows: [],
       alignedRows: [],
       nSites: 0,
@@ -56,6 +61,9 @@
             rulerBg: "#172033",
             rulerBorder: "#1f2937",
             rulerText: "#94a3b8",
+            histGuide: "rgba(148, 163, 184, 0.22)",
+            histGap: "#64748b",
+            histDot: "#818cf8",
             refRowBg: "rgba(20, 184, 166, 0.16)",
             refLine: "#14b8a6",
             gapBg: "#1e293b",
@@ -66,8 +74,11 @@
           }
         : {
             rulerBg: "#f8fafc",
-            rulerBorder: "#e2e8f0",
+            rulerBorder: "#e5eaf0",
             rulerText: "#475569",
+            histGuide: "rgba(100, 116, 139, 0.22)",
+            histGap: "#94a3b8",
+            histDot: "#4f46e5",
             refRowBg: "#f0fdfa",
             refLine: "#0f766e",
             gapBg: "#f1f5f9",
@@ -84,7 +95,7 @@
 
     function ensureAlignedTreeView() {
       if (!state.alignedTreeView && els.alignedTreeHost) {
-        state.alignedTreeView = TreeView.createTreeView(els.alignedTreeHost, null, els.readout);
+        state.alignedTreeView = TreeView.createTreeView(els.alignedTreeHost, null, null);
         state.alignedTreeView.setCallbacks({
           onSelectNode: (nodeId) => state.callbacks.onSelectNode && state.callbacks.onSelectNode(nodeId),
           onSelectBranch: (ancId, descId) => state.callbacks.onSelectBranch && state.callbacks.onSelectBranch(ancId, descId),
@@ -106,6 +117,8 @@
         alphabet: state.alphabet,
       });
       if (!refAnalysis) return;
+      state.refAnalysis = refAnalysis;
+      state.nodeAnalyses = new Map([[state.selectedNodeId, refAnalysis]]);
       state.nSites = refAnalysis.sites.length;
 
       const refRow = {
@@ -130,6 +143,7 @@
             alphabet: state.alphabet,
           });
           if (!a) continue;
+          state.nodeAnalyses.set(node.id, a);
           listRows.push({
             id: node.id,
             label: node.id,
@@ -210,6 +224,75 @@
     function setSelectedSite(site) {
       state.selectedSite = site;
       render();
+    }
+
+    function renderCandidateReadout(site, row, isIdleSelected = false) {
+      if (!els.readout || !state.refAnalysis) return;
+      if (!site || site < 1 || site > state.nSites) {
+        els.readout.innerHTML = `<span class="muted">Hover any alignment column or histogram bar to see candidate probabilities · Click to select site</span>`;
+        return;
+      }
+
+      const useRowNode = row && !row.isExtant && state.nodeAnalyses.has(row.id);
+      const targetNodeId = useRowNode ? row.id : state.selectedNodeId;
+      const targetAnalysis = useRowNode ? state.nodeAnalyses.get(row.id) : state.refAnalysis;
+      const siteObj = targetAnalysis?.sites?.[site - 1];
+      if (!targetAnalysis || !siteObj) return;
+
+      const dist = Analysis.getSiteDistribution(targetAnalysis, site);
+      const gapItem = dist.find((d) => d.isGap);
+      const charItems = dist.filter((d) => !d.isGap);
+      const displayFloor = Math.min(0.05, state.minProb);
+      const topCands = charItems
+        .filter((it, idx) => idx === 0 || it.prob >= displayFloor)
+        .slice(0, 5);
+
+      const uTxt = siteObj.ungappedPos ? ` <span class="muted">(Seq #${siteObj.ungappedPos})</span>` : ` <span class="muted">(gap)</span>`;
+      const selTag = isIdleSelected ? ` <span class="msa-ro-tag is-sel">Selected</span>` : "";
+
+      let contextHtml = "";
+      if (row && row.isExtant) {
+        const tok = row.tokens[site - 1] || "-";
+        contextHtml =
+          `<span class="msa-ro-context">` +
+          `<strong>${esc(row.id)}</strong> <span class="msa-ro-tag">extant</span> ` +
+          `<code class="msa-ro-tok">${esc(tok)}</code> · Align pos <strong>${site}</strong>` +
+          `<span class="msa-ro-sep">|</span><span class="muted">${esc(targetNodeId)}:</span>` +
+          `</span>`;
+      } else {
+        contextHtml =
+          `<span class="msa-ro-context">` +
+          `<strong>${esc(targetNodeId)}</strong> · Align pos <strong>${site}</strong>${uTxt}${selTag}` +
+          `</span>`;
+      }
+
+      const candChips = topCands
+        .map((it, idx) => {
+          const col = GeneticCode.getResidueColor(it.state, state.alphabet);
+          const isTop = idx === 0 && !siteObj.isGap;
+          const isAlt = idx >= 1 && !siteObj.isGap && it.prob >= state.minProb;
+          const cls = isTop ? "msa-cand-chip is-top" : isAlt ? "msa-cand-chip is-alt" : "msa-cand-chip";
+          const pctW = Math.max(3, Math.min(100, it.prob * 100)).toFixed(1);
+          return (
+            `<span class="${cls}" title="${esc(it.state)}: ${(it.prob * 100).toFixed(1)}%">` +
+            `<span class="msa-cand-res" style="background:${col}">${esc(it.state)}</span>` +
+            `<span class="msa-cand-prob mono">${it.prob.toFixed(3)}</span>` +
+            `<span class="msa-cand-bar"><i style="width:${pctW}%;background:${col}"></i></span>` +
+            `</span>`
+          );
+        })
+        .join("");
+
+      const gapProb = gapItem ? gapItem.prob : siteObj.gapPP;
+      const gapChip =
+        `<span class="msa-cand-chip is-gap${siteObj.isGap ? " is-gap-called" : ""}" title="Inferred gap probability">` +
+        `<span class="msa-cand-gap-lbl">Gap</span>` +
+        `<span class="msa-cand-prob mono">${gapProb.toFixed(3)}</span>` +
+        `</span>`;
+
+      els.readout.innerHTML =
+        `${contextHtml}` +
+        `<span class="msa-cand-list">${siteObj.isGap ? `${gapChip}${candChips}` : `${candChips}${gapChip}`}</span>`;
     }
 
     const MAX_CANVAS_PHYS_W = 8192;
@@ -338,6 +421,68 @@
       }
     }
 
+    function drawPpHistogram(ctx, startY, histH, cw, pal, cStart = 0, cEnd = state.nSites) {
+      if (!state.refAnalysis) return;
+      const sites = state.refAnalysis.sites;
+      const sliceX = cStart * cw;
+      const sliceW = Math.max(0, (cEnd - cStart) * cw);
+
+      ctx.fillStyle = pal.rulerBg;
+      ctx.fillRect(sliceX, startY, sliceW, histH);
+
+      const topPad = 5;
+      const bottomPad = 2;
+      const plotH = Math.max(10, histH - topPad - bottomPad);
+      const baseLineY = startY + topPad + plotH;
+
+      // Subtle p = 0.5 and p = 0.8 guides
+      ctx.save();
+      ctx.strokeStyle = pal.histGuide;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([2, 3]);
+      for (const lv of [0.5, 0.8]) {
+        const gy = Math.round(startY + topPad + (1 - lv) * plotH) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(sliceX, gy);
+        ctx.lineTo(sliceX + sliceW, gy);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      const gap = cw >= 12 ? 2 : 1;
+      const barW = Math.max(1.5, cw - gap);
+      const padX = (cw - barW) / 2;
+
+      for (let cIdx = cStart; cIdx < cEnd; cIdx++) {
+        const s = sites[cIdx];
+        if (!s) continue;
+        const bx = cIdx * cw + padX;
+        if (s.isGap) {
+          const bh = Math.max(1.5, s.gapPP * plotH);
+          ctx.fillStyle = pal.histGap;
+          ctx.fillRect(bx, baseLineY - bh, barW, bh);
+        } else {
+          const bh = Math.max(1.5, s.mlPP * plotH);
+          const by = baseLineY - bh;
+          ctx.fillStyle = GeneticCode.confidenceBandColor(s.mlPP);
+          ctx.fillRect(bx, by, barW, bh);
+          if (s.isAmbiguous) {
+            ctx.fillStyle = pal.histDot;
+            ctx.beginPath();
+            ctx.arc(cIdx * cw + cw / 2, Math.max(startY + 2.5, by - 2.3), cw >= 12 ? 1.8 : 1.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      ctx.strokeStyle = pal.rulerBorder;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(sliceX, startY + histH - 0.5);
+      ctx.lineTo(sliceX + sliceW, startY + histH - 0.5);
+      ctx.stroke();
+    }
+
     function renderWindowedCanvas(canvasEl, scrollContainer, totalW, totalH, dpr, cw, renderSliceFn, forceDraw) {
       if (!canvasEl) return;
       ensureCanvasStage(canvasEl, totalW, totalH);
@@ -389,13 +534,13 @@
 
       ensureAlignedTreeView();
 
-      const rulerH = 24;
       const nSites = state.nSites;
       const W = Math.max(200, Math.ceil(nSites * cw));
       const dpr = Math.min(2, window.devicePixelRatio || 1);
 
-      // Header canvas: Ruler (24px) + Pinned Selected Ancestral Node Row (ch px)
-      const hdrH = rulerH + ch;
+      // Header canvas: Ruler (22px) + PP Histogram (34px) + Pinned Selected Ancestral Node Row (ch px)
+      const cellsY = RULER_H + HIST_H;
+      const hdrH = cellsY + ch;
       if (els.alignedHeaderCanvas) {
         renderWindowedCanvas(
           els.alignedHeaderCanvas,
@@ -405,8 +550,9 @@
           dpr,
           cw,
           (ctx, cStart, cEnd) => {
-            drawRuler(ctx, rulerH, cw, pal, cStart, cEnd);
-            drawCells(ctx, [state.refRow], state.refRow, rulerH, cw, ch, baseFont, pal, hdrH, cStart, cEnd);
+            drawRuler(ctx, RULER_H, cw, pal, cStart, cEnd);
+            drawPpHistogram(ctx, RULER_H, HIST_H, cw, pal, cStart, cEnd);
+            drawCells(ctx, [state.refRow], state.refRow, cellsY, cw, ch, baseFont, pal, hdrH, cStart, cEnd);
           },
           true
         );
@@ -479,13 +625,14 @@
 
     function renderListMode(cw, ch, baseFont, pal) {
       if (!els.canvas || !els.labelList || !state.listRows.length) return;
-      const rulerH = 24;
+      const cellsY = RULER_H + HIST_H;
       const nSites = state.nSites;
       const W = Math.max(200, Math.ceil(nSites * cw));
-      const H = rulerH + state.listRows.length * ch;
+      const H = cellsY + state.listRows.length * ch;
 
       els.labelList.innerHTML =
-        `<div class="msa-label-ruler" style="height:${rulerH}px">Sequence (${state.listRows.length})</div>` +
+        `<div class="msa-label-ruler" style="height:${RULER_H}px">Sequence (${state.listRows.length})</div>` +
+        `<div class="msa-pp-axis-row" style="height:${HIST_H}px"><span class="msa-pp-axis-title">Posterior Prob.</span><span class="msa-pp-axis-ticks mono"><span>1.0</span><span>0.0</span></span></div>` +
         state.listRows
           .map((r) => {
             const cls = [
@@ -519,8 +666,9 @@
         dpr,
         cw,
         (ctx, cStart, cEnd) => {
-          drawRuler(ctx, rulerH, cw, pal, cStart, cEnd);
-          drawCells(ctx, state.listRows, state.refRow, rulerH, cw, ch, baseFont, pal, H, cStart, cEnd);
+          drawRuler(ctx, RULER_H, cw, pal, cStart, cEnd);
+          drawPpHistogram(ctx, RULER_H, HIST_H, cw, pal, cStart, cEnd);
+          drawCells(ctx, state.listRows, state.refRow, cellsY, cw, ch, baseFont, pal, H, cStart, cEnd);
         },
         true
       );
@@ -546,9 +694,10 @@
       } else {
         renderListMode(cw, ch, baseCell.font, pal);
       }
+      renderCandidateReadout(state.selectedSite, state.refRow, true);
     }
 
-    function attachCanvasEvents(canvasEl, rowsGetter, hasRuler) {
+    function attachCanvasEvents(canvasEl, rowsGetter, headerTopOffset) {
       if (!canvasEl) return;
       const getCell = (evt) => {
         const rect = canvasEl.getBoundingClientRect();
@@ -558,9 +707,9 @@
         const baseCell = ZOOM_CELL[state.zoomLevel] || ZOOM_CELL.normal;
         const cw = state.alphabet === "CODON" ? baseCell.cw * 2.2 : baseCell.cw;
         const ch = baseCell.ch;
-        const rulerH = hasRuler ? 24 : 0;
         const site = Math.floor(x / cw) + 1;
-        const rowIdx = Math.floor((y - rulerH) / ch);
+        const inHeaderBands = headerTopOffset > 0 && y >= 0 && y < headerTopOffset;
+        const rowIdx = inHeaderBands ? 0 : Math.floor((y - headerTopOffset) / ch);
         return { site, rowIdx };
       };
 
@@ -569,13 +718,14 @@
         if (!els.readout || !rows.length) return;
         const { site, rowIdx } = getCell(evt);
         if (site < 1 || site > state.nSites || rowIdx < 0 || rowIdx >= rows.length) {
-          els.readout.textContent = "Hover alignment cell for site and posterior probability · Click column to select site";
+          renderCandidateReadout(state.selectedSite, state.refRow, true);
           return;
         }
-        const row = rows[rowIdx];
-        const tok = row.tokens[site - 1] || "-";
-        const ppTxt = row.pps ? `Posterior Prob.: ${row.pps[site - 1].toFixed(4)}` : "Extant sequence";
-        els.readout.innerHTML = `<strong>${esc(row.id)}</strong> · Site ${site} · <code>${esc(tok)}</code> · ${ppTxt}`;
+        renderCandidateReadout(site, rows[rowIdx], false);
+      });
+
+      canvasEl.addEventListener("mouseleave", () => {
+        renderCandidateReadout(state.selectedSite, state.refRow, true);
       });
 
       canvasEl.addEventListener("click", (evt) => {
@@ -587,9 +737,10 @@
     }
 
     function attachEvents() {
-      attachCanvasEvents(els.canvas, () => state.listRows, true);
-      attachCanvasEvents(els.alignedCanvas, () => state.alignedRows, false);
-      attachCanvasEvents(els.alignedHeaderCanvas, () => (state.refRow ? [state.refRow] : []), true);
+      const headerTopOffset = RULER_H + HIST_H;
+      attachCanvasEvents(els.canvas, () => state.listRows, headerTopOffset);
+      attachCanvasEvents(els.alignedCanvas, () => state.alignedRows, 0);
+      attachCanvasEvents(els.alignedHeaderCanvas, () => (state.refRow ? [state.refRow] : []), headerTopOffset);
 
       if (els.scrollWrap && els.labelList) {
         els.scrollWrap.addEventListener("scroll", () => {

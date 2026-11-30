@@ -310,13 +310,13 @@
       hitRect.addEventListener("mousemove", (evt) => {
         const s = siteFromMouse(evt);
         if (!s || !els.plotTooltip) return;
-        const uTxt = s.ungappedPos ? `Seq pos #${s.ungappedPos}` : "Inferred gap";
+        const uTxt = s.ungappedPos ? `Ungapped #${s.ungappedPos}` : "Inferred gap";
         const refEntry = state.refMap ? state.refMap[s.site - 1] : null;
         const refTxt = refEntry ? `<br>Ref (${esc(state.refSeqId)}): <code>${esc(refEntry.refState)}</code> ${refEntry.refPos ? `#${refEntry.refPos}` : "(gap)"}` : "";
         const altTxt = !s.isGap && s.secondState ? `<br>2nd: <code>${esc(s.secondState)}</code> (${s.secondPP.toFixed(3)})` : "";
         const gapTxt = `<br>Gap Prob.: ${s.gapPP.toFixed(3)}`;
         els.plotTooltip.innerHTML =
-          `<strong>Aln site ${s.site}</strong> (${uTxt})<br>` +
+          `<strong>Alignment site ${s.site}</strong> (${uTxt})<br>` +
           `ML: <code>${esc(s.mlState)}</code> (${s.isGap ? `gap ${s.gapPP.toFixed(3)}` : s.mlPP.toFixed(3)})${altTxt}${s.isGap ? "" : gapTxt}${refTxt}`;
         els.plotTooltip.hidden = false;
         const hostRect = host.getBoundingClientRect();
@@ -389,41 +389,71 @@
         `;
       };
 
+      const displayFloor = Math.min(0.05, state.minProb);
+      const primaryChars = charItems
+        .filter((it, idx) => idx === 0 || it.prob >= displayFloor)
+        .slice(0, 5);
+      const minorChars = charItems.slice(primaryChars.length, 10);
+
+      const renderMinorCollapse = (minorRowsHtml) => {
+        if (!minorRowsHtml.length) return "";
+        return `
+          <details class="dist-minor-details">
+            <summary>Show ${minorRowsHtml.length} minor state${minorRowsHtml.length === 1 ? "" : "s"} (&lt; ${displayFloor.toFixed(2)})</summary>
+            <div class="dist-list dist-minor-list">${minorRowsHtml.join("")}</div>
+          </details>
+        `;
+      };
+
       let barsSectionHtml = "";
       if (siteObj.isGap) {
         const gapBox = gapItem
           ? `<div class="dist-gap-box">${renderBarRow(gapItem, state.minGapProb, `min-gap-prob threshold (${state.minGapProb})`)}</div>`
           : "";
-        const condBars = charItems
-          .slice(0, 8)
+        const condBars = primaryChars
           .map((it) => renderBarRow(it, state.minProb, `ambiguity threshold (${state.minProb.toFixed(2)})`))
           .join("");
+        const minorCondRows = minorChars
+          .map((it) => renderBarRow(it, state.minProb, `ambiguity threshold (${state.minProb.toFixed(2)})`));
         barsSectionHtml = `
           ${gapBox}
           <div class="dist-section-label">Conditional state probabilities (if non-gap · IQ-TREE treats gaps as missing)</div>
           <div class="dist-list is-conditional">${condBars}</div>
+          ${renderMinorCollapse(minorCondRows)}
         `;
       } else {
-        const charBars = charItems
-          .slice(0, 10)
-          .map((it) => renderBarRow(it, state.minProb, `ambiguity threshold (${state.minProb.toFixed(2)})`))
-          .join("");
-        const gapFooter = gapItem && gapItem.prob >= 0.001
-          ? renderBarRow(gapItem, state.minGapProb, `min-gap-prob threshold (${state.minGapProb})`)
-          : "";
-        barsSectionHtml = `<div class="dist-list">${charBars}${gapFooter}</div>`;
+        const primaryRows = primaryChars
+          .map((it) => renderBarRow(it, state.minProb, `ambiguity threshold (${state.minProb.toFixed(2)})`));
+        const minorRows = minorChars
+          .map((it) => renderBarRow(it, state.minProb, `ambiguity threshold (${state.minProb.toFixed(2)})`));
+
+        if (gapItem && gapItem.prob >= displayFloor) {
+          primaryRows.push(renderBarRow(gapItem, state.minGapProb, `min-gap-prob threshold (${state.minGapProb})`));
+        } else if (gapItem && gapItem.prob >= 0.001) {
+          minorRows.push(renderBarRow(gapItem, state.minGapProb, `min-gap-prob threshold (${state.minGapProb})`));
+        }
+
+        barsSectionHtml = `
+          <div class="dist-list">${primaryRows.join("")}</div>
+          ${renderMinorCollapse(minorRows)}
+        `;
       }
 
+      const ambigSites = state.analysis.sites.filter((s) => s.isAmbiguous).map((s) => s.site);
+      const ambigIdx = ambigSites.indexOf(siteObj.site);
+      const ambigCounter = ambigSites.length
+        ? ` <span class="stepper-count mono">${ambigIdx >= 0 ? `${ambigIdx + 1}/` : ""}${ambigSites.length}</span>`
+        : "";
       const mapBtnLabel = state.mapSiteOnTree
-        ? `Mapped on Tree ×`
-        : `Map Site #${siteObj.site} on Tree`;
+        ? `Mapped on tree ×`
+        : `Map site #${siteObj.site} on tree`;
 
       host.innerHTML = `
         <div class="detail-head">
           <div class="detail-hero">
             <span class="hero-state-tile" style="background:${heroColor}">${esc(siteObj.mlState)}</span>
             <div>
-              <h4>Aln site ${siteObj.site} ${statusBadge} ${refBadge} ${ambBadge}</h4>
+              <h4>Alignment site ${siteObj.site} ${statusBadge} ${refBadge} ${ambBadge}</h4>
               <div class="detail-meta">
                 ${siteObj.isGap
                   ? `Gap Prob.=${siteObj.gapPP.toFixed(4)} (binary JC2 model) · Conditional H: <span class="mono">${siteObj.entropy.toFixed(2)}</span> bits`
@@ -432,12 +462,24 @@
               </div>
             </div>
           </div>
-          <div class="detail-nav">
-            <button type="button" class="btn ${state.mapSiteOnTree ? "btn-primary" : "btn-accent-outline"} btn-xs" id="btn-map-site-tree" title="Color the phylogenetic tree by ancestral and extant states at this site and highlight evolutionary transitions">${mapBtnLabel}</button>
-            <button type="button" class="btn btn-subtle btn-xs" id="btn-prev-ambig" title="Previous ambiguous site">← Ambig</button>
-            <button type="button" class="btn btn-subtle btn-xs" id="btn-prev-site" title="Previous site">←</button>
-            <button type="button" class="btn btn-subtle btn-xs" id="btn-next-site" title="Next site">→</button>
-            <button type="button" class="btn btn-subtle btn-xs" id="btn-next-ambig" title="Next ambiguous site">Ambig →</button>
+          <div class="detail-steppers">
+            <div class="stepper-group">
+              <span class="stepper-lbl">Site</span>
+              <div class="stepper-btns" role="group" aria-label="Step alignment site">
+                <button type="button" class="stepper-btn" id="btn-prev-site" title="Previous site (← key)" aria-label="Previous site">‹</button>
+                <button type="button" class="stepper-btn" id="btn-next-site" title="Next site (→ key)" aria-label="Next site">›</button>
+              </div>
+            </div>
+            <div class="stepper-group">
+              <span class="stepper-lbl">Ambiguous${ambigCounter}</span>
+              <div class="stepper-btns" role="group" aria-label="Step ambiguous site">
+                <button type="button" class="stepper-btn" id="btn-prev-ambig" title="Previous ambiguous site" aria-label="Previous ambiguous site"${ambigSites.length ? "" : " disabled"}>‹</button>
+                <button type="button" class="stepper-btn" id="btn-next-ambig" title="Next ambiguous site" aria-label="Next ambiguous site"${ambigSites.length ? "" : " disabled"}>›</button>
+              </div>
+            </div>
+          </div>
+          <div class="detail-map-row">
+            <button type="button" class="btn ${state.mapSiteOnTree ? "btn-primary" : "btn-accent-outline"} btn-xs detail-map-btn" id="btn-map-site-tree" title="Color the phylogenetic tree by ancestral and extant states at this site and highlight evolutionary transitions">${mapBtnLabel}</button>
           </div>
         </div>
         ${barsSectionHtml}
@@ -519,8 +561,8 @@
       const rows = getFilteredTableRows();
       const hasRef = !!state.refMap;
       const cols = [
-        { key: "site", label: "Aln site", num: true },
-        { key: "ungapped", label: "Seq pos", num: true },
+        { key: "site", label: "Align pos", tip: "1-based column position in the multiple sequence alignment (including gaps)", num: true },
+        { key: "ungapped", label: "Seq pos", tip: "1-based ungapped residue position in this sequence", num: true },
         ...(hasRef ? [{ key: "refPos", label: "Ref pos", tip: `1-based position in ${state.refSeqId}`, num: true }] : []),
         { key: "mlState", label: "ML", num: false },
         { key: "mlPP", label: "ML Prob.", num: true },
